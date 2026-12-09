@@ -260,13 +260,14 @@
     return /\/api\/doctor\/consultations\/[^\/]+\/claim$/.test(caminho);
   }
 
-  /* Leva o medico a tela da fila clicando no item de menu — o clique que
-   * ele mesmo daria. false = nao achou o item (o chamador so esconde a barra). */
-  function clicarMenuProntoAtendimento() {
+  /* Leva o medico a uma tela clicando no item de menu — o clique que ele
+   * mesmo daria, so depois de um clique dele (barra, notificacao).
+   * false = nao achou o item (o chamador so esconde a barra). */
+  function clicarMenu(rotulo) {
     if (!doc) return false;
     var itens = doc.querySelectorAll("a, button, [role=link]");
     for (var i = 0; i < itens.length; i++) {
-      if (normalizar(itens[i].textContent) !== "pronto atendimento") continue;
+      if (normalizar(itens[i].textContent) !== rotulo) continue;
       itens[i].click();
       return true;
     }
@@ -391,7 +392,7 @@
     observarToast: observarToast,
     ehChamadaDaFila: ehChamadaDaFila,
     ehChamadaDeClaim: ehChamadaDeClaim,
-    clicarMenuProntoAtendimento: clicarMenuProntoAtendimento,
+    clicarMenu: clicarMenu,
     idsDeFolhas: idsDeFolhas,
     contagemDaFila: contagemDaFila,
     normalizar: normalizar,

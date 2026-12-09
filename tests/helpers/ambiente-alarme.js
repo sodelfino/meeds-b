@@ -32,7 +32,7 @@ const path = require("path");
 const vm = require("vm");
 
 const RAIZ = path.join(__dirname, "..", "..");
-const FONTES = ["src/atencao.js", "src/som.js", "src/fila.js", "src/atualizacao.js", "src/visual.js", "src/convite.js", "src/alarme.js"];
+const FONTES = ["src/atencao.js", "src/som.js", "src/fila.js", "src/atualizacao.js", "src/visual.js", "src/convite.js", "src/agenda.js", "src/alarme.js"];
 
 /* ---------- a tela do Meeds Doctor ---------- */
 
@@ -256,7 +256,16 @@ function criarAmbiente(opcoes) {
    * nunca consumir as respostas da consulta da fila: {status, texto} ou "pendurar" */
   const respostasDeMeta = [];
   const chamadasDeMeta = [];
+  /* a agenda tambem tem fila propria: {status, corpo} ou "pendurar" */
+  const respostasDeAgenda = [];
+  const chamadasDeAgenda = [];
   function fetchFalso(url, opcoes) {
+    if (/\/schedule\/appointments/.test(String(url))) {
+      chamadasDeAgenda.push({ url, opcoes });
+      const a = respostasDeAgenda.shift();
+      if (!a || a === "pendurar") return pendurado(opcoes && opcoes.signal);
+      return resolvido({ status: a.status, ok: a.status >= 200 && a.status < 300, json() { return resolvido(a.corpo); } });
+    }
     if (/\.meta\.js(\?|$)/.test(String(url))) {
       chamadasDeMeta.push({ url, opcoes });
       const m = respostasDeMeta.shift();
@@ -351,6 +360,7 @@ function criarAmbiente(opcoes) {
     recargas: () => recargas,
     bloquearJanela(v) { janelaBloqueada = !!v; },
     notificacoes, sons, logs, janelas, respostasDeFetch, chamadasDeFetch, respostasDeMeta, chamadasDeMeta,
+    respostasDeAgenda, chamadasDeAgenda,
     janelasAbertas: () => aberturas,
     titulo: () => documento.title,
     estado: () => ctx.MeedsB._estado(),
@@ -388,9 +398,9 @@ function criarAmbiente(opcoes) {
     },
 
     /* a tela buscando a fila por XHR, com os cabecalhos dela (ex.: o token) */
-    appBuscaFila(corpo, opts) {
+    appBuscaFila(corpo, opts, url) {
       const x = new ctx.XMLHttpRequest();
-      x.open("GET", "https://api.calltechsaude.com.br/api/doctor/queues/mine");
+      x.open("GET", url || "https://api.calltechsaude.com.br/api/doctor/queues/mine");
       const h = (opts && opts.headers) || {};
       Object.keys(h).forEach((k) => x.setRequestHeader(k, h[k]));
       x.withCredentials = !!(opts && opts.withCredentials);
@@ -398,6 +408,11 @@ function criarAmbiente(opcoes) {
       x.status = 200;
       x.responseText = JSON.stringify(corpo);
       (x._ouvintes.load || []).forEach((f) => f());
+    },
+
+    /* a tela abrindo "Agenda" por XHR (date = segunda da semana mostrada) */
+    appBuscaAgenda(date, corpo) {
+      A.appBuscaFila(corpo, {}, "https://api.calltechsaude.com.br/api/doctor/schedule/appointments?period=week&date=" + date);
     },
 
     /* o "Atender" do app: POST .../consultations/{id}/claim e a resposta (so o status importa) */

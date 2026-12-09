@@ -286,9 +286,9 @@ function aninhar(n) {
   menu.cliques = 0;
   menu.click = () => { menu.cliques++; };
   const com = ambiente(el("div", "", [el("a", "Agenda"), menu]));
-  ok("acha o item e clica", com.MeedsBFila.clicarMenuProntoAtendimento() === true && menu.cliques === 1);
+  ok("acha o item e clica", com.MeedsBFila.clicarMenu("pronto atendimento") === true && menu.cliques === 1);
   const sem = ambiente(el("div", "", [el("a", "Agenda")]));
-  ok("sem o item devolve false", sem.MeedsBFila.clicarMenuProntoAtendimento() === false);
+  ok("sem o item devolve false", sem.MeedsBFila.clicarMenu("pronto atendimento") === false);
   const C = com.MeedsBFila.ehChamadaDeClaim;
   const U = "https://api.calltechsaude.com.br/api/doctor/consultations/abc-1/claim";
   ok("ehChamadaDeClaim aceita o POST", C(U, "POST") === true);

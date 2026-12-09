@@ -128,6 +128,25 @@ tela por minutos. O script cuida disso:
   tira o paciente da conta; erro 4xx mostra "Outro médico já atendeu este
   paciente."
 
+### Lembrete de consulta agendada (1.7)
+
+Consulta agendada não passa pela fila, então o alarme de fila nunca a via. Agora,
+**2 minutos antes** do horário, o médico recebe um som curto, um cartão na tela e,
+fora da aba, uma notificação do sistema, que abre a Agenda ao ser clicada.
+O texto é "📅 Sua consulta começa em 2 minutos" e "Falta pouquinho! A consulta de
+Clínico Geral das 11h30 já vai começar. Bom atendimento!".
+
+- **Sem clique automático.** O script não clica em "Agenda" sozinho: isso tiraria
+  o médico de um atendimento em andamento. Ele consulta a agenda a cada 1 min com
+  o mesmo acesso da fila e, quando o médico abre a Agenda, aproveita esses dados.
+- **Cancelou ou remarcou?** Cada leitura substitui a anterior: a consulta cancelada
+  some sem tocar, e a remarcada ganha um lembrete novo.
+- **Aba de fundo ou que dormiu.** O relógio é conferido a cada 15 s, e quem acorda
+  atrasado ainda é avisado ("já começou") enquanto o horário não termina.
+- **Silencioso** só tira o som; o cartão e a notificação continuam.
+- Só horário e especialidade são guardados, em memória. Nome e CPF que a API
+  devolve são descartados na leitura.
+
 ### Por que não pisca mais forte
 
 Duas razões, nenhuma estética. A **WCAG 2.3.1** limita qualquer coisa a menos de
