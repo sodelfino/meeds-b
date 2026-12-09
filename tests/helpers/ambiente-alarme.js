@@ -298,6 +298,7 @@ function criarAmbiente(opcoes) {
   const ctx = {
     console: {
       debug: (...a) => logs.push(a.join(" ")),
+      info: (...a) => logs.push(a.join(" ")),
       warn: (...a) => logs.push("WARN " + a.join(" ")),
       log: (...a) => logs.push(a.join(" ")),
       error: (...a) => logs.push("ERROR " + a.join(" ")),

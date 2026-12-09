@@ -147,13 +147,21 @@ começou". A notificação diz "📅 Sua consulta começa em 5 minutos". Dá par
 desligar o lembrete nos ajustes ("Lembrar das consultas agendadas").
 
 - **Sem clique automático.** O script não clica em "Agenda" sozinho: isso tiraria
-  o médico de um atendimento em andamento. Ele consulta a agenda a cada 1 min com
+  o médico de um atendimento em andamento. Ele consulta a agenda a cada 30 s com
   o mesmo acesso da fila e, quando o médico abre a Agenda, aproveita esses dados.
+  Cada leitura própria que muda a contagem deixa uma linha no console
+  (`[Meeds B] agenda lida sozinha: …`), para um Jam mostrar que ela roda.
+- **Passou do horário e não iniciou?** Ele avisa 5 min antes, de novo na hora
+  marcada e, depois, **a cada 1 minuto** até a consulta ser iniciada ou o horário
+  acabar. "Ok" cala só até o minuto seguinte. Para repetir, ele exige uma leitura
+  da agenda de no máximo 2 min (sem ela não dá para saber se a consulta já começou).
 - **Cancelou ou remarcou?** Cada leitura substitui a anterior: a consulta cancelada
   some sem tocar, e a remarcada ganha um lembrete novo.
 - **Aba de fundo ou que dormiu.** O relógio é conferido a cada 15 s, e quem acorda
   atrasado ainda é avisado ("já começou") enquanto o horário não termina.
-- **Silencioso** só tira o som; o cartão e a notificação continuam.
+- **Som próprio.** O lembrete tem o próprio som nos ajustes ("Som do lembrete de
+  agenda", padrão: Alerta de 3 notas, tocado duas vezes), separado da intensidade
+  da fila. Dá para escolher "Sem som". O Silencioso da fila não cala a agenda.
 - Só horário e especialidade são guardados, em memória. Nome e CPF que a API
   devolve são descartados na leitura.
 

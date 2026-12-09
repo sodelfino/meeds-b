@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meeds B — Alarme de fila
 // @namespace    novetech-meeds-b
-// @version      1.8.0
+// @version      1.8.1
 // @description  Avisa quando entra paciente na fila do Pronto Atendimento do Meeds Doctor e 5 minutos antes de cada consulta agendada, mesmo com a aba de fundo ou o navegador minimizado. O nome e o CPF do paciente nunca aparecem nos avisos.
 // @author       Marcelo
 // @match        https://doctor.calltechsaude.com.br/*
@@ -1624,6 +1624,8 @@
 
   var CAMINHO = "/api/doctor/schedule/appointments";
   var ANTECEDENCIA_MS = 5 * 60000;
+  /* passou do horario e a consulta nao foi iniciada: insiste nesse ritmo */
+  var REPIQUE_MS = 60000;
   /* olha a semana de daqui a 5 min: no domingo 23h58 ja busca a segunda */
   var FOLGA_SEMANA_MS = 5 * 60000;
   /* estados que dizem "nao ha mais o que lembrar"; estado desconhecido lembra (falha aberta) */
@@ -1676,10 +1678,16 @@
     return saida;
   }
 
-  /* da janela de 5 min antes ate o fim do horario: aba dormindo que acorda atrasada ainda avisa */
-  function lembretesDevidos(consultas, agoraMs, jaAvisados) {
+  /* avisadoEm: Map chave -> quando avisou. Avisa 5 min antes (ou ao acordar
+   * atrasado), de novo na hora, e depois a cada 1 min ate o fim do horario.
+   * Consulta iniciada some da lista (ENCERRADA/startedAt), e com ela o aviso. */
+  function lembretesDevidos(consultas, agoraMs, avisadoEm) {
     return (consultas || []).filter(function (c) {
-      return !jaAvisados.has(c.chave) && agoraMs >= c.inicio - ANTECEDENCIA_MS && agoraMs < c.fim;
+      if (agoraMs < c.inicio - ANTECEDENCIA_MS || agoraMs >= c.fim) return false;
+      if (!avisadoEm.has(c.chave)) return true;
+      if (agoraMs < c.inicio) return false;
+      var ultimo = avisadoEm.get(c.chave);
+      return ultimo < c.inicio || agoraMs - ultimo >= REPIQUE_MS;
     });
   }
 
@@ -1768,6 +1776,7 @@
     janela: false,                // pop-up: opcional, nasce desligado
     convite: "pendente",          // "pendente" | "visto": o convite aos avisos fora da aba aparece uma vez
     lembreteAgenda: true,         // lembrete 5 min antes das consultas agendadas
+    somAgenda: "alerta-3-notas",  // som proprio do lembrete de agenda ("nenhum" = so cartao e notificacao)
   };
 
   /* ------------------------------------------------------------------
@@ -1958,6 +1967,7 @@
       janela: guardado.janela === true,
       convite: guardado.convite === "visto" ? "visto" : PADRAO.convite,
       lembreteAgenda: guardado.lembreteAgenda !== false,
+      somAgenda: guardado.somAgenda === "nenhum" || SONS[guardado.somAgenda] ? guardado.somAgenda : PADRAO.somAgenda,
     };
   }
 
@@ -2831,26 +2841,33 @@
   /* ------------------------------------------------------------------
    * LEMBRETE DE CONSULTA AGENDADA (regras em src/agenda.js)
    * ------------------------------------------------------------------
-   * Mesmo token e mesmo host da consulta da fila; um GET por minuto (a API
-   * aceita 600). O relogio e checado a cada 15 s porque aba de fundo tem
+   * Mesmo token e mesmo host da consulta da fila; um GET a cada 30 s (a API
+   * aceita 600 por minuto). Era 1 min, e o Jam de 09/12 mostrou o custo: a
+   * tela leu a agenda vazia, a consulta foi criada em cima da hora e o
+   * medico abriu a Agenda antes da nossa leitura seguinte. O relogio e checado a cada 15 s porque aba de fundo tem
    * timer atrasado pelo navegador — checar mais vezes reduz o atraso.
    * ------------------------------------------------------------------ */
-  var INTERVALO_AGENDA_MS = 60000;
+  var INTERVALO_AGENDA_MS = 30000;
   var VERIFICAR_AGENDA_MS = 15000;
   var consultasDaAgenda = [];     // so horario/especialidade/chave, nunca paciente
   var agendaPedidaEm = 0;
-  var lembretesFeitos = new Set();
+  var lembretesFeitos = new Map(); // chave -> quando avisou (para repetir apos o horario)
+  var agendaLidaEm = 0;
+  /* insistir exige leitura recente: sem ela nao da para saber se ja iniciou */
+  var FRESCOR_PARA_REPETIR_MS = 2 * 60000;
 
   var agendaEmAndamento = false;
+  var ultimaContagemLogada = -1;
 
   /* chamado so com resposta da semana vigiada (o gancho filtra pela URL) */
   function aoResponderAgenda(json) {
     var lista = Agenda.consultasAgendadas(json);
     if (!lista) return;
-    agendaPedidaEm = Date.now(); // a tela acabou de buscar: a nossa consulta espera mais 1 min
-    consultasDaAgenda = lista; // substitui: cancelada ou remarcada some daqui
+    agendaPedidaEm = agendaLidaEm = Date.now(); // a tela acabou de buscar: a nossa consulta espera o proximo ciclo
+    consultasDaAgenda = lista; // substitui: cancelada, remarcada ou iniciada some daqui
     var vigentes = new Set(lista.map(function (c) { return c.chave; }));
-    lembretesFeitos.forEach(function (k) { if (!vigentes.has(k)) lembretesFeitos.delete(k); });
+    lembretesFeitos.forEach(function (_, k) { if (!vigentes.has(k)) lembretesFeitos.delete(k); });
+    if (lembreteAtual && !vigentes.has(lembreteAtual.chave)) esconderLembrete(); // iniciou ou cancelou
     verificarLembretes();
   }
 
@@ -2869,7 +2886,16 @@
         if (r.status === 401 || r.status === 403) { consultaSuspensa = true; refletirEstado(); }
         return r.ok ? r.json() : null;
       })
-      .then(function (json) { fim(); if (json) aoResponderAgenda(json); })
+      .then(function (json) {
+        fim();
+        if (!json) return;
+        aoResponderAgenda(json);
+        /* uma linha por mudanca, para um Jam provar que a leitura propria roda */
+        if (consultasDaAgenda.length !== ultimaContagemLogada) {
+          ultimaContagemLogada = consultasDaAgenda.length;
+          console.info("[Meeds B] agenda lida sozinha: " + ultimaContagemLogada + " consulta(s) por vir ou em andamento na semana.");
+        }
+      })
       .catch(fim);
   }
 
@@ -2877,16 +2903,28 @@
     if (config.lembreteAgenda === false) return; // desligado nos ajustes: nem consulta a agenda
     var agora = Date.now();
     if (agora - agendaPedidaEm >= INTERVALO_AGENDA_MS) consultarAgenda();
+    var fresca = agora - agendaLidaEm <= FRESCOR_PARA_REPETIR_MS;
     Agenda.lembretesDevidos(consultasDaAgenda, agora, lembretesFeitos).forEach(function (c) {
-      lembretesFeitos.add(c.chave);
+      if (lembretesFeitos.has(c.chave) && !fresca) return;
+      lembretesFeitos.set(c.chave, agora);
       avisarConsulta(c, Agenda.mensagem(c, agora));
     });
   }
 
   /* Avisa nos tres modos: lembrete de agenda foi pedido pelo medico e e raro.
    * Silencioso so tira o som. */
+  /* O som da agenda e do medico para a agenda, separado da intensidade da
+   * fila: antes usava o som curto do Discreto e passava despercebido. Toca
+   * duas vezes, como o Discreto faz, porque uma vez so some num plantao. */
+  function tocarSomDaAgenda() {
+    var som = SONS[config.somAgenda];
+    if (!som) return; // "nenhum"
+    tocarUmaVez(som);
+    setTimeout(function () { tocarUmaVez(som); }, som.intervaloMs || 1500);
+  }
+
   function avisarConsulta(c, m) {
-    if (config.intensidade !== "silencioso") tocarUmaVez(SONS[config.somCurto]);
+    tocarSomDaAgenda();
     mostrarLembrete(c);
     if (Atencao && Atencao.ondeEstaOMedico() === "fora") {
       Atencao.notificar({
@@ -3211,6 +3249,9 @@
       '  <label class="mb-linha mb-chave" for="mb-lembrete-agenda"><span>Lembrar das consultas agendadas' +
       "    <small>5 minutos antes do horário, em qualquer intensidade</small></span>" +
       '    <input type="checkbox" id="mb-lembrete-agenda" /></label>' +
+      '  <label class="mb-rotulo" for="mb-som-agenda">Som do lembrete de agenda</label><select id="mb-som-agenda">' +
+      Object.keys(SONS).map(function (id) { return '<option value="' + id + '">' + SONS[id].nome + "</option>"; }).join("") +
+      '<option value="nenhum">Sem som (só cartão e notificação)</option></select>' +
       '  <label class="mb-rotulo" for="mb-som" id="mb-som-rotulo">Som</label><select id="mb-som"></select>' +
       '  <label class="mb-rotulo" for="mb-volume">Volume</label><input type="range" id="mb-volume" min="0" max="100" step="5" />' +
       '  <button type="button" class="acao" id="mb-testar">Testar som</button>' +
@@ -3332,6 +3373,12 @@
         gravar();
         refletir();
       });
+    });
+    shadow.getElementById("mb-som-agenda").addEventListener("change", function (ev) {
+      config.somAgenda = ev.target.value;
+      gravar();
+      contexto();
+      tocarSomDaAgenda(); // a amostra na hora, como na lista do alarme
     });
     shadow.getElementById("mb-lembrete-agenda").addEventListener("change", function (ev) {
       config.lembreteAgenda = ev.target.checked;
@@ -3517,7 +3564,7 @@
       if (sel) sel.value = curto ? config.somCurto : config.som;
       var rotuloSom = shadow.getElementById("mb-som-rotulo");
       if (rotuloSom) {
-        rotuloSom.textContent = curto ? "Som curto (modo discreto)" : "Som (modo completo)";
+        rotuloSom.textContent = curto ? "Som da fila (modo discreto)" : "Som da fila (modo completo)";
       }
       /* No silencioso nao toca som nenhum. Deixar a lista e o botao de
        * testar ativos ali seria oferecer um controle que nao faz nada —
@@ -3534,6 +3581,7 @@
         shadow.getElementById("mb-int-" + k).setAttribute("aria-pressed", String(k === config.intensidade));
       });
       shadow.getElementById("mb-lembrete-agenda").checked = config.lembreteAgenda !== false;
+      shadow.getElementById("mb-som-agenda").value = config.somAgenda;
       refletirLateral();
       refletirJanela();
     }
@@ -3704,6 +3752,6 @@
 /* ===== partida ===== */
 (function (raiz) {
   "use strict";
-  raiz.MeedsBVersao = "1.8.0";
+  raiz.MeedsBVersao = "1.8.1";
   raiz.MeedsB.iniciar();
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : window);
