@@ -6,7 +6,7 @@
  * NUNCA chegam ao aviso.
  * ------------------------------------------------------------------ */
 process.env.TZ = "America/Sao_Paulo";
-const { ligar, filaReal } = require("./helpers/ambiente-alarme");
+const { ligar, filaReal, el } = require("./helpers/ambiente-alarme");
 
 let falhas = 0;
 function ok(nome, cond, obs) {
@@ -170,6 +170,22 @@ const iniciou = F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length;
 F.avancar(3 * MIN);
 ok("iniciou: para de avisar", F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length === iniciou);
 ok("iniciou: o cartao some", F.ui("mb-lembrete").hidden === true);
+
+/* em atendimento: clicar na notificacao so traz a aba, nunca troca de tela */
+const H = ligar({ intensidade: "completo" });
+const menuAgenda = el("a", "Agenda");
+menuAgenda.cliques = 0;
+menuAgenda.click = () => { menuAgenda.cliques++; };
+H.mostrarTela(el("div", "", [menuAgenda, el("div", "Consulta em andamento")]));
+H.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+for (let i = 0; i < 3; i++) H.respostasDeAgenda.push({ status: 200, corpo: [slot(H.agora() + 4 * MIN)] });
+H.foraDaAba(true);
+H.avancar(20000);
+const avisoH = H.notificacoes.find((n) => /consulta/.test(n.titulo));
+if (avisoH && avisoH.onclick) avisoH.onclick();
+ok("clicar na notificacao nao clica em Agenda", !!avisoH && menuAgenda.cliques === 0, String(menuAgenda.cliques));
+H.clicar("mb-lembrete-abrir");
+ok("o botao Abrir agenda do cartao continua levando a Agenda", menuAgenda.cliques === 1, String(menuAgenda.cliques));
 
 /* leitura parada (sem rede): nao insiste com dado velho */
 const G = ligar({ intensidade: "completo" });

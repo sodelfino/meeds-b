@@ -140,7 +140,7 @@ tela por minutos. O script cuida disso:
 
 Consulta agendada não passa pela fila, então o alarme de fila nunca a via. Agora,
 **5 minutos antes** do horário, o médico recebe um som curto, um cartão na tela e,
-fora da aba, uma notificação do sistema, que abre a Agenda ao ser clicada.
+fora da aba, uma notificação do sistema. Clicar nela só traz a aba do Meeds para frente, sem trocar de tela (o médico pode estar em atendimento); quem leva à Agenda são os botões do cartão e da lateral.
 O cartão mostra a hora em destaque, a especialidade e uma contagem regressiva
 ("começa em 4:32"); ao passar do horário, ele fica âmbar e diz "Sua consulta já
 começou". A notificação diz "📅 Sua consulta começa em 5 minutos". Dá para

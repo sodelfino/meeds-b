@@ -1211,7 +1211,10 @@
         corpo: m.corpo,
         tag: "meeds-b-agenda",
         exigeInteracao: true,
-        aoClicar: abrirAgenda,
+        /* sem aoClicar: o clique so traz a aba para frente. Trocar de tela
+         * daqui tiraria o medico de um atendimento em curso (a notificacao
+         * repete a cada minuto e pode ser clicada no meio de outra consulta).
+         * Ir para a Agenda fica com os botoes do cartao e da lateral. */
       });
     }
   }
