@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
- * src/agenda.js — lembrete de consulta agendada (2 min antes)
+ * src/agenda.js — lembrete de consulta agendada (5 min antes)
  * ------------------------------------------------------------------
  * Consulta agendada NAO passa pela fila: vem com queueId null e nunca
  * aparece em /queues/mine (gravacoes Jam de 09/12/2026). Quem sabe dela e
@@ -18,7 +18,7 @@
   "use strict";
 
   var CAMINHO = "/api/doctor/schedule/appointments";
-  var ANTECEDENCIA_MS = 2 * 60000;
+  var ANTECEDENCIA_MS = 5 * 60000;
   /* olha a semana de daqui a 5 min: no domingo 23h58 ja busca a segunda */
   var FOLGA_SEMANA_MS = 5 * 60000;
   /* estados que dizem "nao ha mais o que lembrar"; estado desconhecido lembra (falha aberta) */
@@ -71,7 +71,7 @@
     return saida;
   }
 
-  /* da janela de 2 min antes ate o fim do horario: aba dormindo que acorda atrasada ainda avisa */
+  /* da janela de 5 min antes ate o fim do horario: aba dormindo que acorda atrasada ainda avisa */
   function lembretesDevidos(consultas, agoraMs, jaAvisados) {
     return (consultas || []).filter(function (c) {
       return !jaAvisados.has(c.chave) && agoraMs >= c.inicio - ANTECEDENCIA_MS && agoraMs < c.fim;

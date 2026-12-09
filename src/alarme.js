@@ -54,6 +54,7 @@
     intensidade: "completo",      // "silencioso" | "discreto" | "completo"
     janela: false,                // pop-up: opcional, nasce desligado
     convite: "pendente",          // "pendente" | "visto": o convite aos avisos fora da aba aparece uma vez
+    lembreteAgenda: true,         // lembrete 5 min antes das consultas agendadas
   };
 
   /* ------------------------------------------------------------------
@@ -154,6 +155,9 @@
   var elMoldura = null;
   var elPainel = null;
   var elCartao = null;
+  var elLembrete = null;
+  var elDock = null;
+  var lembreteAtual = null;       // a consulta do cartao de agenda aberto (horario e especialidade, nunca paciente)
   var elAtualizacao = null;
 
   var audioCtx = null;
@@ -240,6 +244,7 @@
       intensidade: intensidadeGuardada,
       janela: guardado.janela === true,
       convite: guardado.convite === "visto" ? "visto" : PADRAO.convite,
+      lembreteAgenda: guardado.lembreteAgenda !== false,
     };
   }
 
@@ -734,7 +739,7 @@
     var linhas = [];
     if (ultimaOrigem) linhas.push(ultimaOrigem);
     linhas.push(textoDoMotivo());
-    mostrarCartao(motivo === "ainda-aguardando" ? "🔔 Paciente ainda aguardando" : "🔔 Novo paciente na fila", linhas);
+    mostrarCartao(motivo === "ainda-aguardando" ? "Paciente ainda aguardando" : "Novo paciente na fila", linhas);
   }
 
   function mostrarCartao(titulo, linhas) {
@@ -752,20 +757,95 @@
     });
 
     if (timeoutCartao) clearTimeout(timeoutCartao);
-    elCartao.hidden = false;
-    /* Forca reflow antes de aplicar a classe: sem isto o navegador as
-     * vezes agrupa "hidden=false" e a troca de classe no mesmo frame, e a
-     * animacao de subida some — o cartao so "aparece" sem deslizar. */
-    void elCartao.offsetHeight;
-    elCartao.classList.add("mb-cartao-visivel");
+    elCartao.hidden = false; // a entrada e uma animacao de CSS, que roda ao aparecer
     timeoutCartao = setTimeout(esconderCartao, DURACAO_CARTAO_MS);
+    refletirLateral();
   }
 
   function esconderCartao() {
     if (timeoutCartao) { clearTimeout(timeoutCartao); timeoutCartao = null; }
     if (!elCartao) return;
-    elCartao.classList.remove("mb-cartao-visivel");
     elCartao.hidden = true;
+    refletirLateral();
+  }
+
+  /* ------------------------------------------------------------------
+   * O CARTAO DA AGENDA
+   * ------------------------------------------------------------------
+   * Fica ate o medico fechar ou o horario acabar (lembrete de hora nao
+   * pode sumir sozinho em 12 s), com contagem ao vivo. Quando passa do
+   * inicio vira o cartao ambar de "ja comecou".
+   * shortcut: um cartao de agenda por vez (a consulta mais nova substitui), empilhar se aparecerem horarios colados.
+   * ------------------------------------------------------------------ */
+  var DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+  function dois(n) { return (n < 10 ? "0" : "") + n; }
+
+  function mostrarLembrete(c) {
+    if (!elLembrete) return;
+    lembreteAtual = c;
+    var d = new Date(c.inicio);
+    shadow.getElementById("mb-lembrete-sub").textContent =
+      "Agenda de hoje · " + DIAS[d.getDay()] + ", " + dois(d.getDate()) + "/" + dois(d.getMonth() + 1);
+    shadow.getElementById("mb-lembrete-hora").textContent = dois(d.getHours()) + "h" + dois(d.getMinutes());
+    shadow.getElementById("mb-lembrete-esp").textContent = c.especialidade || "";
+    elLembrete.className = ""; // forca atualizarLembrete a desenhar o icone da variante
+    elLembrete.hidden = false;
+    atualizarLembrete();
+  }
+
+  function atualizarLembrete() {
+    if (!lembreteAtual || !elLembrete) return;
+    var agora = Date.now();
+    if (agora >= lembreteAtual.fim) return esconderLembrete();
+    var falta = Math.ceil((lembreteAtual.inicio - agora) / 1000);
+    var comecou = falta <= 0;
+    var conta;
+    if (!comecou) conta = "começa em " + Math.floor(falta / 60) + ":" + dois(falta % 60);
+    else {
+      var min = Math.floor((agora - lembreteAtual.inicio) / 60000);
+      conta = min < 1 ? "começando agora" : "começou há " + min + " min";
+    }
+    var mins = Math.ceil(falta / 60);
+    shadow.getElementById("mb-lembrete-titulo").textContent = comecou
+      ? "Sua consulta já começou"
+      : "Consulta em " + (mins === 1 ? "1 minuto" : mins + " minutos");
+    shadow.getElementById("mb-lembrete-frase").textContent = comecou
+      ? "Está no horário. O paciente pode estar esperando por você."
+      : "Falta pouquinho! Sua consulta já vai começar. Bom atendimento!";
+    shadow.getElementById("mb-lembrete-conta").textContent = conta;
+    var classe = comecou ? "mb-aviso atencao" : "mb-aviso";
+    if (elLembrete.className !== classe) {
+      elLembrete.className = classe;
+      shadow.getElementById("mb-lembrete-ico").innerHTML = Visual.icone(comecou ? "agenda-atencao" : "agenda");
+    }
+  }
+
+  function esconderLembrete() {
+    lembreteAtual = null;
+    if (elLembrete) elLembrete.hidden = true;
+    refletirLateral();
+  }
+
+  /* So o clique do medico leva a Agenda: nada aqui troca de tela sozinho. */
+  function abrirAgenda() {
+    esconderLembrete();
+    Fila.clicarMenu("agenda");
+  }
+
+  /* Badges, sino em alerta e translucidez: tudo o que a lateral mostra,
+   * recalculado num lugar so (a cada segundo e a cada mudanca de aviso). */
+  function refletirLateral() {
+    if (!elDock) return;
+    var n = quantosAguardando();
+    var badge = shadow.getElementById("mb-badge-fila");
+    badge.hidden = !(n > 0);
+    badge.textContent = n > 0 ? String(n) : "";
+    var temLembrete = !!lembreteAtual;
+    shadow.getElementById("mb-badge-agenda").hidden = !temLembrete;
+    shadow.getElementById("mb-agenda").className = "mb-bt" + (temLembrete ? " ativo" : "");
+    elBotao.className = "mb-bt" + (tocando ? " ativo" : "");
+    var alerta = tocando || temLembrete || (elCartao && !elCartao.hidden);
+    elDock.className = alerta ? "" : "translucido";
   }
 
   /* ---------------- sinais ---------------- */
@@ -1076,26 +1156,27 @@
   }
 
   function verificarLembretes() {
+    if (config.lembreteAgenda === false) return; // desligado nos ajustes: nem consulta a agenda
     var agora = Date.now();
     if (agora - agendaPedidaEm >= INTERVALO_AGENDA_MS) consultarAgenda();
     Agenda.lembretesDevidos(consultasDaAgenda, agora, lembretesFeitos).forEach(function (c) {
       lembretesFeitos.add(c.chave);
-      avisarConsulta(Agenda.mensagem(c, agora));
+      avisarConsulta(c, Agenda.mensagem(c, agora));
     });
   }
 
   /* Avisa nos tres modos: lembrete de agenda foi pedido pelo medico e e raro.
    * Silencioso so tira o som. */
-  function avisarConsulta(m) {
+  function avisarConsulta(c, m) {
     if (config.intensidade !== "silencioso") tocarUmaVez(SONS[config.somCurto]);
-    mostrarCartao(m.titulo, [m.corpo]);
+    mostrarLembrete(c);
     if (Atencao && Atencao.ondeEstaOMedico() === "fora") {
       Atencao.notificar({
         titulo: m.titulo,
         corpo: m.corpo,
         tag: "meeds-b-agenda",
         exigeInteracao: true,
-        aoClicar: function () { Fila.clicarMenu("agenda"); },
+        aoClicar: abrirAgenda,
       });
     }
   }
@@ -1179,7 +1260,7 @@
     Convite.CSS,
     /* acima do sino, embaixo a direita; abaixo do painel (z-index) para ele cobrir o cartao, nunca o contrario */
     "#mb-atualizacao {",
-    "  position: fixed; right: 20px; bottom: 90px; z-index: 2147483001; width: 320px; max-width: calc(100vw - 40px);",
+    "  position: fixed; right: 92px; bottom: 24px; z-index: 2147483002; width: 320px; max-width: calc(100vw - 108px);",
     "  background: #fff; color: #1f2a37; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.3);",
     "  font: 400 13.5px/1.5 system-ui, sans-serif; overflow: hidden;",
     "}",
@@ -1192,24 +1273,41 @@
     "}",
     "#mb-atualizacao button.mb-atu-bt.principal { background: #0b7285; color: #fff; }",
     "#mb-atualizacao button.mb-atu-bt:focus-visible { outline: 2px solid #0b7285; outline-offset: 2px; }",
-    "#mb-botao {",
-    "  position: fixed; right: 20px; bottom: 20px; z-index: 2147483000;",
-    "  width: 52px; height: 52px; border-radius: 50%; border: none; cursor: pointer;",
-    "  padding: 0; background: #fff; display: flex; align-items: center; justify-content: center;",
-    "  box-shadow: 0 6px 20px rgba(0,0,0,.28);",
+    /* A lateral do Assistente Meeds (#dock do core/dock.js), com os mesmos
+       tokens: o medico que usa os dois nao precisa reaprender. Recolhida e
+       translucida enquanto nada acontece; inteira quando ha aviso. */
+    ":host { --ms-tinta:#0b7285; --ms-tinta-escura:#095c6b; --ms-tinta-fundo:#e6f4f5; --ms-linha-tinta:#b6dde1;",
+    "  --ms-texto:#1f2a37; --ms-texto-2:#5b6573; --ms-linha:#e3e7ec; --ms-fundo-2:#f1f3f5; --ms-fundo-3:#e9ecef;",
+    "  --ms-ease:cubic-bezier(.23,1,.32,1);",
+    "  --ms-fonte:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; }",
+    "#mb-dock {",
+    "  position: fixed; right: 16px; bottom: 24px; z-index: 2147483000;",
+    "  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px;",
+    "  background: #fff; border: 1px solid var(--ms-linha); border-radius: 20px;",
+    "  box-shadow: 0 12px 32px rgba(15,23,42,.16); font-family: var(--ms-fonte);",
+    "  transition: opacity .45s ease;",
     "}",
-    "#mb-botao svg { width: 30px; height: 30px; display: block; }",
-    "#mb-botao.desligado { background: #f1f3f5; }",
-    /* Caminho visivel para os ajustes — sem ela, so clique direito ou
-       shift+clique abrem o painel, e ninguem descobre isso sozinho. */
-    "#mb-config {",
-    "  position: fixed; right: 82px; bottom: 20px; z-index: 2147483000;",
-    "  width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;",
-    "  font-size: 17px; line-height: 1; color: #fff; font-family: system-ui, sans-serif;",
-    "  background: rgba(15,23,42,.55); box-shadow: 0 4px 14px rgba(0,0,0,.22);",
-    "}",
-    "#mb-config:hover { background: rgba(15,23,42,.78); }",
-    "#mb-botao:focus-visible, #mb-config:focus-visible { outline: 2px solid #0b7285; outline-offset: 2px; }",
+    "#mb-dock.translucido { opacity: .28; }",
+    "#mb-dock.translucido:hover, #mb-dock.translucido:focus-within { opacity: 1; transition-duration: .12s; }",
+    "@media (hover: none) { #mb-dock.translucido { opacity: .5; } }",
+    ".mb-sigla { width: 36px; height: 36px; border-radius: 12px; background: var(--ms-tinta); color: #fff;",
+    "  display: flex; align-items: center; justify-content: center; font: 800 14px var(--ms-fonte); margin-bottom: 4px; }",
+    ".mb-bt { position: relative; width: 48px; height: 48px; border: none; border-radius: 12px; background: transparent;",
+    "  cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }",
+    ".mb-bt svg { width: 24px; height: 24px; display: block; }",
+    ".mb-bt:hover { background: var(--ms-fundo-2); }",
+    ".mb-bt:active { background: var(--ms-fundo-3); transform: scale(.98); }",
+    ".mb-bt:focus-visible { outline: 2px solid var(--ms-tinta); outline-offset: 2px; }",
+    "#mb-botao.ativo { background: linear-gradient(135deg,#f97316,#dc2626); animation: mb-sino-pulsa 2.2s ease-in-out infinite; }",
+    "#mb-botao.ativo svg path { stroke: #fff; }",
+    "@keyframes mb-sino-pulsa { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.45); } 50% { box-shadow: 0 0 0 8px rgba(220,38,38,0); } }",
+    "#mb-agenda.ativo { background: var(--ms-tinta-fundo); }",
+    ".mb-badge { position: absolute; top: 2px; right: 2px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;",
+    "  border-radius: 10px; border: 2px solid #fff; background: #dc2626; color: #fff;",
+    "  font: 800 11px/16px var(--ms-fonte); text-align: center; font-variant-numeric: tabular-nums; }",
+    ".mb-badge.tinta { background: var(--ms-tinta); }",
+    ".mb-badge[hidden] { display: none; }",
+    ".mb-divisoria { width: 28px; height: 1px; background: var(--ms-linha); margin: 2px 0; }",
     "#mb-banner {",
     "  position: fixed; top: 0; left: 0; right: 0; z-index: 2147483001;",
     "  display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap;",
@@ -1220,9 +1318,9 @@
     "#mb-banner[hidden], #mb-moldura[hidden], #mb-painel[hidden], #mb-fila-mudou[hidden] { display: none; }",
     "#mb-fila-mudou {",
     /* embaixo e a esquerda: o topo e do banner do alarme (com o "Silenciar"), e o canto direito do sino e da engrenagem */
-    "  position: fixed; bottom: 20px; left: 20px; max-width: calc(100vw - 170px); z-index: 2147483001;",
-    "  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.3);",
-    "  padding: 10px 16px; color: #fff; font: 600 15px system-ui, sans-serif; background: #1e40af;",
+    "  position: fixed; bottom: 20px; left: 20px; max-width: calc(100vw - 130px); z-index: 2147483001;",
+    "  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.3);",
+    "  padding: 10px 16px; color: #fff; font: 600 14px var(--ms-fonte); background: #16221f;",
     "}",
     "#mb-fila-mudou button {",
     "  background: rgba(255,255,255,.2); border: 1.5px solid rgba(255,255,255,.75); color: #fff;",
@@ -1230,6 +1328,7 @@
     "}",
     "@keyframes mb-desliza { from { background-position: 0 0; } to { background-position: 200% 0; } }",
     "#mb-motivo { font-weight: 500; font-size: 14px; opacity: .95; }",
+    ".mb-banner-ico svg { width: 22px; height: 22px; display: block; }",
     "#mb-banner button {",
     "  background: rgba(255,255,255,.2); border: 1.5px solid rgba(255,255,255,.75); color: #fff;",
     "  padding: 7px 15px; border-radius: 8px; font: 700 14px system-ui, sans-serif; cursor: pointer;",
@@ -1247,39 +1346,96 @@
        alarme: o som, o vermelho e o texto continuam. So para de pulsar. */
     "@media (prefers-reduced-motion: reduce) { #mb-banner, #mb-moldura { animation: none !important; } }",
     "#mb-painel {",
-    "  position: fixed; right: 20px; bottom: 84px; z-index: 2147483002; width: 320px;",
-    "  background: #fff; color: #16221f; border-radius: 20px; padding: 0 18px 18px;",
-    "  box-shadow: 0 20px 60px rgba(0,0,0,.3); font: 400 13px system-ui, sans-serif;",
+    "  position: fixed; right: 92px; bottom: 24px; z-index: 2147483002; width: 340px; max-width: calc(100vw - 108px);",
+    "  max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;",
+    "  background: #fff; color: var(--ms-texto); border-radius: 20px; padding: 0 18px 18px;",
+    "  box-shadow: 0 20px 60px rgba(15,23,42,.28); font: 400 13px var(--ms-fonte);",
     "}",
     "#mb-painel .msc-head { margin: 0 -18px 4px; }",
-    "#mb-painel label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin: 12px 0 5px; }",
-    "#mb-painel select, #mb-painel input[type=range] { width: 100%; box-sizing: border-box; }",
-    "#mb-painel label.mb-linha { display:flex; align-items:center; gap:8px; font-weight:600; color:#1e293b; margin:12px 0 4px; cursor:pointer; }",
-    "#mb-painel label.mb-linha input { width:auto; margin:0; }",
+    "#mb-painel .mb-rotulo { display: block; font-size: 12px; font-weight: 600; color: var(--ms-texto-2); margin: 14px 0 6px; }",
+    "#mb-painel select, #mb-painel input[type=range] { width: 100%; box-sizing: border-box; accent-color: var(--ms-tinta); }",
+    "#mb-painel select { padding: 8px; border-radius: 8px; border: 1px solid var(--ms-linha); font: inherit; color: var(--ms-texto); background: #fff; }",
+    ".mb-intensidades { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }",
+    ".mb-int { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; cursor: pointer;",
+    "  border: 1px solid var(--ms-linha); border-radius: 10px; background: #fff; color: var(--ms-texto); font: 600 12.5px var(--ms-fonte); }",
+    ".mb-int svg { width: 24px; height: 24px; }",
+    ".mb-int:hover { background: var(--ms-fundo-2); }",
+    ".mb-int[aria-pressed=true] { background: var(--ms-tinta-fundo); border-color: var(--ms-tinta); color: var(--ms-tinta-escura); }",
+    ".mb-int:focus-visible { outline: 2px solid var(--ms-tinta); outline-offset: 2px; }",
+    "#mb-painel label.mb-linha { display:flex; align-items:center; gap:10px; font-weight:600; color:var(--ms-texto); margin:14px 0 4px; cursor:pointer; }",
+    "#mb-painel label.mb-linha input { width:auto; margin:0; accent-color: var(--ms-tinta); }",
     "#mb-painel label.mb-linha[hidden] { display:none; }",
-    "#mb-painel .mb-dica { font-size:11px; color:#94a3b8; line-height:1.45; margin:2px 0 4px; }",
-    "#mb-painel select { padding: 8px; border-radius: 8px; border: 1.5px solid #cbd5e1; font: inherit; }",
-    "#mb-estado { font-size: 11.5px; color: #475569; line-height: 1.5; margin-top: 12px; }",
+    "#mb-painel label.mb-linha small { display:block; font-weight:400; font-size:11.5px; color:var(--ms-texto-2); }",
+    "#mb-painel label.mb-chave { justify-content: space-between; }",
+    "#mb-painel label.mb-chave input { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 24px; border-radius: 12px;",
+    "  background: #cdd3da; position: relative; cursor: pointer; transition: background .18s var(--ms-ease); }",
+    "#mb-painel label.mb-chave input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;",
+    "  background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.25); transition: transform .18s var(--ms-ease); }",
+    "#mb-painel label.mb-chave input:checked { background: var(--ms-tinta); }",
+    "#mb-painel label.mb-chave input:checked::after { transform: translateX(16px); }",
+    "#mb-painel label.mb-chave input:focus-visible { outline: 2px solid var(--ms-tinta); outline-offset: 2px; }",
+    "#mb-painel .mb-dica { font-size:11.5px; color:var(--ms-texto-2); line-height:1.45; margin:6px 0 4px; }",
+    "#mb-estado { font-size: 11.5px; color: var(--ms-texto-2); line-height: 1.5; margin-top: 12px; }",
     "#mb-painel button.acao {",
-    "  margin-top: 10px; width: 100%; padding: 9px; border-radius: 9px; cursor: pointer;",
-    "  border: 1.5px solid #0f766e; background: #fff; color: #0f766e; font: 700 12.5px system-ui, sans-serif;",
+    "  margin-top: 10px; width: 100%; padding: 9px; border-radius: 8px; cursor: pointer;",
+    "  border: 1px solid var(--ms-linha-tinta); background: #fff; color: var(--ms-tinta-escura); font: 600 12.5px var(--ms-fonte);",
     "}",
+    "#mb-painel button.acao:hover { background: var(--ms-tinta-fundo); }",
+    "#mb-painel button.acao:disabled { opacity: .45; cursor: default; }",
     "#mb-liberar[hidden] { display: none; }",
-    /* O cartao do Discreto: nasce fora da tela (embaixo) e sobe. Some do
-       mesmo jeito, de baixo pra cima, sem precisar de um segundo bloco de
-       keyframes — so a posicao final muda com a classe. */
-    "#mb-cartao {",
-    "  position: fixed; right: 20px; bottom: 84px; z-index: 2147483001; width: 280px;",
-    "  background: #16221f; color: #fff; border-radius: 12px; padding: 12px 14px;",
-    "  box-shadow: 0 14px 40px rgba(0,0,0,.35); font: 400 12.5px system-ui, sans-serif;",
-    "  transform: translateY(16px); opacity: 0; pointer-events: none;",
-    "  transition: transform .22s ease, opacity .22s ease;",
+    /* Os cartoes de aviso do Suite (.ms-aviso): nascem ao lado da lateral,
+       perto do sino que os originou, e empilham (agenda e fila convivem). */
+    ".mb-avisos { position: fixed; right: 92px; bottom: 24px; z-index: 2147483001; width: min(380px, calc(100vw - 108px));",
+    "  display: flex; flex-direction: column; gap: 10px; font-family: var(--ms-fonte); pointer-events: none; }",
+    ".mb-aviso { pointer-events: auto; background: #fff; color: var(--ms-texto); border: 1px solid var(--ms-linha); border-radius: 10px;",
+    "  box-shadow: 0 4px 14px rgba(15,23,42,.18); padding: 14px 14px 14px 16px; font-size: 13px; line-height: 1.5;",
+    "  animation: mb-aviso-entra .18s ease-out; }",
+    ".mb-aviso[hidden] { display: none; }",
+    "@keyframes mb-aviso-entra { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }",
+    ".mb-aviso.atencao { background: #fffbeb; border-color: #fde68a; animation: mb-aviso-entra .18s ease-out, mb-aviso-pulsa .9s ease-in-out .3s 3; }",
+    "@keyframes mb-aviso-pulsa { 0%,100% { box-shadow: 0 4px 14px rgba(15,23,42,.18); } 50% { box-shadow: 0 4px 14px rgba(15,23,42,.18), 0 0 0 5px rgba(253,230,138,.9); } }",
+    ".mb-aviso-cab { display: flex; align-items: flex-start; gap: 12px; }",
+    ".mb-aviso-ico { width: 32px; height: 32px; border-radius: 10px; background: var(--ms-tinta-fundo); flex: none;",
+    "  display: flex; align-items: center; justify-content: center; }",
+    ".mb-aviso-ico svg { width: 20px; height: 20px; display: block; }",
+    ".mb-aviso-ico.fila { background: #fff4e6; }",
+    ".mb-aviso.atencao .mb-aviso-ico { background: #fef3c7; }",
+    ".mb-aviso-txt { flex: 1; min-width: 0; }",
+    ".mb-aviso-titulo { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--ms-tinta-escura); }",
+    ".mb-aviso.atencao .mb-aviso-titulo { color: #92400e; }",
+    ".mb-aviso-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--ms-texto-2); }",
+    ".mb-aviso-x { width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: #5f6a77;",
+    "  cursor: pointer; padding: 0; flex: none; display: flex; align-items: center; justify-content: center; }",
+    ".mb-aviso-x svg { width: 16px; height: 16px; }",
+    ".mb-aviso-x:hover { background: var(--ms-fundo-2); }",
+    ".mb-aviso-corpo { margin: 8px 0 0 44px; }",
+    ".mb-aviso-corpo p { margin: 0; }",
+    ".mb-destaque { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin-bottom: 4px; }",
+    ".mb-destaque b { font-size: 22px; font-weight: 800; line-height: 1.1; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }",
+    ".mb-destaque span { font-size: 13px; font-weight: 600; color: var(--ms-texto-2); }",
+    ".mb-pilula { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 3px 10px; border-radius: 999px;",
+    "  background: var(--ms-tinta-fundo); color: var(--ms-tinta-escura); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }",
+    ".mb-pilula svg { width: 13px; height: 13px; }",
+    ".mb-aviso.atencao .mb-pilula { background: #fef3c7; color: #92400e; }",
+    ".mb-aviso-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0 44px; }",
+    ".mb-aviso-btn { border: none; border-radius: 6px; background: var(--ms-tinta); color: #fff; cursor: pointer;",
+    "  padding: 8px 14px; font: 600 13px var(--ms-fonte); }",
+    ".mb-aviso-btn:hover { background: var(--ms-tinta-escura); }",
+    ".mb-aviso-btn.sec { background: #fff; color: var(--ms-tinta-escura); border: 1px solid var(--ms-linha-tinta); }",
+    ".mb-aviso-btn.sec:hover { background: var(--ms-tinta-fundo); }",
+    ".mb-aviso-btn:focus-visible, .mb-aviso-x:focus-visible { outline: 2px solid var(--ms-tinta); outline-offset: 2px; }",
+    "@media (prefers-reduced-motion: reduce) { .mb-aviso, .mb-aviso.atencao, #mb-botao.ativo { animation: none !important; } #mb-dock { transition: none; } }",
+    /* iPad: a lateral vira barra embaixo (no toque nao da para "espiar" o
+       canto) e os cartoes ficam centralizados sobre ela, com alvos de 44px. */
+    "@media (max-width: 820px) {",
+    "  #mb-dock { flex-direction: row; right: auto; left: 50%; bottom: 16px; transform: translateX(-50%); }",
+    "  .mb-sigla { margin: 0 4px 0 0; }",
+    "  .mb-divisoria { width: 1px; height: 28px; margin: 0 2px; }",
+    "  .mb-avisos, #mb-painel, #mb-convite, #mb-atualizacao { right: auto; left: 50%; transform: translateX(-50%); width: min(400px, calc(100vw - 24px)); bottom: 96px; }",
+    "  .mb-aviso-btn { min-height: 44px; font-size: 14px; padding: 0 18px; }",
+    "  .mb-aviso-x, #mb-painel .msc-fechar { width: 44px; height: 44px; }",
+    "  #mb-fila-mudou { bottom: 96px; }",
     "}",
-    "#mb-cartao[hidden] { display: none; }",
-    "#mb-cartao.mb-cartao-visivel { transform: translateY(0); opacity: 1; pointer-events: auto; }",
-    "#mb-cartao-titulo { font-weight: 700; font-size: 13.5px; margin-bottom: 4px; }",
-    "#mb-cartao-corpo { color: #cbd5e1; line-height: 1.5; }",
-    "@media (prefers-reduced-motion: reduce) { #mb-cartao { transition: opacity .22s ease; } }",
   ].join("\n");
 
   function montarUI() {
@@ -1295,32 +1451,44 @@
     shadow.innerHTML +=
       '<div id="mb-moldura" hidden></div>' +
       '<div id="mb-banner" hidden>' +
-      '  <span id="mb-banner-titulo">🚨 Novo paciente na fila!</span>' +
+      '  <span class="mb-banner-ico" aria-hidden="true">' + Visual.icone("sirene") + "</span>" +
+      '  <span id="mb-banner-titulo">Novo paciente na fila!</span>' +
       '  <span id="mb-motivo"></span>' +
       '  <button type="button" id="mb-silenciar">Silenciar alarme</button>' +
       "</div>" +
-      '<div id="mb-fila-mudou" hidden>' +
+      '<div id="mb-fila-mudou" role="status" hidden>' +
       '  <span id="mb-fila-mudou-texto"></span>' +
       '  <button type="button" id="mb-atualizar-fila">Atualizar fila</button>' +
       "</div>" +
-      '<button type="button" id="mb-botao" title="Alarme de fila" aria-label="Alarme de fila"></button>' +
-      /* Sino sozinho so cicla intensidade (clique) ou abre os ajustes por
-       * um gesto escondido (botao direito / shift+clique) — sem um jeito
-       * visivel, quem nao conhece o gesto acha que "clicar nao funciona".
-       * A engrenagem e so isso: um caminho obvio para a mesma tela. */
-      '<button type="button" id="mb-config" title="Configurar Alarme de fila" aria-label="Configurar Alarme de fila">⚙️</button>' +
-      '<div id="mb-painel" hidden>' +
+      /* A lateral: sino (clique cicla a intensidade, como o botao de som do
+       * Waze), agenda (leva a Agenda do app) e a engrenagem, que e o caminho
+       * visivel para os ajustes. */
+      '<div id="mb-dock" class="translucido" role="toolbar" aria-label="Meeds B">' +
+      '  <span class="mb-sigla" aria-hidden="true">B</span>' +
+      '  <button type="button" class="mb-bt" id="mb-botao" title="Alarme de fila" aria-label="Alarme de fila">' +
+      '    <span id="mb-sino"></span><span class="mb-badge" id="mb-badge-fila" hidden></span></button>' +
+      '  <button type="button" class="mb-bt" id="mb-agenda" title="Abrir a Agenda" aria-label="Abrir a Agenda">' +
+      Visual.icone("agenda") + '<span class="mb-badge tinta" id="mb-badge-agenda" hidden>1</span></button>' +
+      '  <span class="mb-divisoria" aria-hidden="true"></span>' +
+      '  <button type="button" class="mb-bt" id="mb-config" title="Ajustes do Meeds B" aria-label="Ajustes do Meeds B">' +
+      Visual.icone("engrenagem") + "</button>" +
+      "</div>" +
+      '<div id="mb-painel" role="dialog" aria-labelledby="mb-painel-titulo" hidden>' +
       '  <div id="mb-cabecalho"></div>' +
-      '  <label for="mb-intensidade">Quanto ele deve incomodar</label>' +
-      '  <select id="mb-intensidade">' +
-      '    <option value="completo">🔔 Completo</option>' +
-      '    <option value="discreto">🔉 Discreto</option>' +
-      '    <option value="silencioso">🔕 Silencioso</option>' +
-      "  </select>" +
+      '  <span class="mb-rotulo" id="mb-intensidade-rotulo">Quanto o alarme de fila deve incomodar</span>' +
+      '  <div class="mb-intensidades" role="group" aria-labelledby="mb-intensidade-rotulo">' +
+      ORDEM_INTENSIDADE.map(function (k) {
+        return '<button type="button" class="mb-int" id="mb-int-' + k + '" aria-pressed="false">' +
+          Visual.sino(k) + INTENSIDADES[k].rotulo + "</button>";
+      }).join("") +
+      "  </div>" +
       '  <div class="mb-dica" id="mb-intensidade-dica"></div>' +
-      '  <label for="mb-som" id="mb-som-rotulo">Som</label><select id="mb-som"></select>' +
-      '  <label for="mb-volume">Volume</label><input type="range" id="mb-volume" min="0" max="100" step="5" />' +
-      '  <button type="button" class="acao" id="mb-testar">🔊 Testar som</button>' +
+      '  <label class="mb-linha mb-chave" for="mb-lembrete-agenda"><span>Lembrar das consultas agendadas' +
+      "    <small>5 minutos antes do horário, em qualquer intensidade</small></span>" +
+      '    <input type="checkbox" id="mb-lembrete-agenda" /></label>' +
+      '  <label class="mb-rotulo" for="mb-som" id="mb-som-rotulo">Som</label><select id="mb-som"></select>' +
+      '  <label class="mb-rotulo" for="mb-volume">Volume</label><input type="range" id="mb-volume" min="0" max="100" step="5" />' +
+      '  <button type="button" class="acao" id="mb-testar">Testar som</button>' +
       '  <label class="mb-linha" id="mb-janela-linha" for="mb-janela" hidden>' +
       '    <input type="checkbox" id="mb-janela" /> Abrir uma janela de aviso' +
       "  </label>" +
@@ -1331,9 +1499,25 @@
       "</div>" +
       '<div id="mb-convite" role="dialog" aria-labelledby="mb-convite-titulo" hidden></div>' +
       '<div id="mb-atualizacao" role="dialog" aria-labelledby="mb-atualizacao-titulo" hidden></div>' +
-      '<div id="mb-cartao" hidden>' +
-      '  <div id="mb-cartao-titulo"></div>' +
-      '  <div id="mb-cartao-corpo"></div>' +
+      '<div class="mb-avisos">' +
+      /* lembrete da agenda: role=alert porque e sensivel a hora */
+      '  <div class="mb-aviso" id="mb-lembrete" role="alert" hidden>' +
+      '    <div class="mb-aviso-cab"><span class="mb-aviso-ico" id="mb-lembrete-ico" aria-hidden="true"></span>' +
+      '      <div class="mb-aviso-txt"><h3 class="mb-aviso-titulo" id="mb-lembrete-titulo"></h3><p class="mb-aviso-sub" id="mb-lembrete-sub"></p></div>' +
+      '      <button type="button" class="mb-aviso-x" id="mb-lembrete-fechar" aria-label="Fechar aviso">' + Visual.icone("x") + "</button></div>" +
+      '    <div class="mb-aviso-corpo"><div class="mb-destaque"><b id="mb-lembrete-hora"></b><span id="mb-lembrete-esp"></span></div>' +
+      '      <p id="mb-lembrete-frase"></p>' +
+      '      <span class="mb-pilula" aria-live="off">' + Visual.icone("relogio") + '<span id="mb-lembrete-conta"></span></span></div>' +
+      '    <div class="mb-aviso-acoes"><button type="button" class="mb-aviso-btn" id="mb-lembrete-abrir">Abrir agenda</button>' +
+      '      <button type="button" class="mb-aviso-btn sec" id="mb-lembrete-ok">Ok</button></div>' +
+      "  </div>" +
+      '  <div class="mb-aviso" id="mb-cartao" role="status" hidden>' +
+      '    <div class="mb-aviso-cab"><span class="mb-aviso-ico fila" aria-hidden="true">' + Visual.icone("fila") + "</span>" +
+      '      <div class="mb-aviso-txt"><h3 class="mb-aviso-titulo" id="mb-cartao-titulo"></h3><div class="mb-aviso-sub" id="mb-cartao-corpo"></div></div>' +
+      '      <button type="button" class="mb-aviso-x" id="mb-cartao-fechar" aria-label="Fechar aviso">' + Visual.icone("x") + "</button></div>" +
+      '    <div class="mb-aviso-acoes"><button type="button" class="mb-aviso-btn" id="mb-cartao-ir">Ir para a fila</button>' +
+      '      <button type="button" class="mb-aviso-btn sec" id="mb-cartao-ok">Ok</button></div>' +
+      "  </div>" +
       "</div>";
 
     elMoldura = shadow.getElementById("mb-moldura");
@@ -1349,6 +1533,21 @@
     elPainel = shadow.getElementById("mb-painel");
     desenharCabecalho();
     elCartao = shadow.getElementById("mb-cartao");
+    elLembrete = shadow.getElementById("mb-lembrete");
+    elDock = shadow.getElementById("mb-dock");
+    shadow.getElementById("mb-cartao-fechar").addEventListener("click", esconderCartao);
+    shadow.getElementById("mb-cartao-ok").addEventListener("click", esconderCartao);
+    shadow.getElementById("mb-cartao-ir").addEventListener("click", function () {
+      esconderCartao();
+      Fila.clicarMenu("pronto atendimento");
+    });
+    shadow.getElementById("mb-lembrete-fechar").addEventListener("click", esconderLembrete);
+    shadow.getElementById("mb-lembrete-ok").addEventListener("click", esconderLembrete);
+    shadow.getElementById("mb-lembrete-abrir").addEventListener("click", abrirAgenda);
+    shadow.getElementById("mb-agenda").addEventListener("click", abrirAgenda);
+    elPainel.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") elPainel.hidden = true;
+    });
     elAtualizacao = shadow.getElementById("mb-atualizacao");
     elAtualizacao.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") fecharAtualizacao();
@@ -1398,11 +1597,18 @@
       tocarUmaVez(SONS[sel.value]);
     });
 
-    shadow.getElementById("mb-intensidade").addEventListener("change", function (ev) {
-      config.intensidade = ev.target.value;
-      if (config.intensidade === "silencioso" && tocando) silenciarAlarme();
+    ORDEM_INTENSIDADE.forEach(function (k) {
+      shadow.getElementById("mb-int-" + k).addEventListener("click", function () {
+        config.intensidade = k;
+        if (config.intensidade === "silencioso" && tocando) silenciarAlarme();
+        gravar();
+        refletir();
+      });
+    });
+    shadow.getElementById("mb-lembrete-agenda").addEventListener("change", function (ev) {
+      config.lembreteAgenda = ev.target.checked;
+      if (!config.lembreteAgenda) esconderLembrete();
       gravar();
-      refletir();
     });
 
     shadow.getElementById("mb-janela").addEventListener("change", function (ev) {
@@ -1471,10 +1677,10 @@
     var el = shadow && shadow.getElementById("mb-cabecalho");
     if (!el) return;
     el.innerHTML = Visual.cabecalho({
-      titulo: "Alarme de fila",
-      subtitulo: "Modo " + intensidadeAtual().rotulo.toLowerCase(),
+      titulo: "Alarme e lembretes",
+      subtitulo: "Meeds B" + (raiz.MeedsBVersao ? " · versão " + raiz.MeedsBVersao : "") + " · modo " + intensidadeAtual().rotulo.toLowerCase(),
       idFechar: "mb-fechar",
-    });
+    }).replace("<h2>", '<h2 id="mb-painel-titulo">');
     shadow.getElementById("mb-fechar").addEventListener("click", function () {
       elPainel.hidden = true;
     });
@@ -1526,8 +1732,8 @@
     var titulo = shadow.getElementById("mb-banner-titulo");
     if (titulo) {
       titulo.textContent = motivoAtual === "ainda-aguardando"
-        ? "🚨 Paciente ainda aguardando"
-        : "🚨 Novo paciente na fila!";
+        ? "Paciente ainda aguardando"
+        : "Novo paciente na fila!";
     }
     var el = shadow.getElementById("mb-motivo");
     if (el) el.textContent = textoDoMotivo();
@@ -1536,12 +1742,11 @@
   function refletir() {
     if (!elBotao) return;
     var modo = intensidadeAtual();
-    elBotao.innerHTML = Visual.sino(config.intensidade);
+    shadow.getElementById("mb-sino").innerHTML = Visual.sino(config.intensidade);
     elBotao.setAttribute("aria-label", "Alarme de fila: modo " + modo.rotulo.toLowerCase());
-    elBotao.className = config.intensidade === "silencioso" ? "desligado" : "ligado";
     elBotao.title =
       "Alarme: " + modo.rotulo + " — " + modo.resumo +
-      " Clique para trocar de intensidade, ⚙️ ao lado para configurar.";
+      " Clique para trocar de intensidade; a engrenagem abre os ajustes.";
 
     if (shadow) {
       desenharCabecalho();
@@ -1564,8 +1769,11 @@
       shadow.getElementById("mb-volume").value = config.volume;
       var dica = shadow.getElementById("mb-intensidade-dica");
       if (dica) dica.textContent = modo.resumo;
-      var selInt = shadow.getElementById("mb-intensidade");
-      if (selInt) selInt.value = config.intensidade;
+      ORDEM_INTENSIDADE.forEach(function (k) {
+        shadow.getElementById("mb-int-" + k).setAttribute("aria-pressed", String(k === config.intensidade));
+      });
+      shadow.getElementById("mb-lembrete-agenda").checked = config.lembreteAgenda !== false;
+      refletirLateral();
       refletirJanela();
     }
   }
@@ -1669,6 +1877,7 @@
       pararToast = Fila.observarToast(function () { sinalizarChegada("toast-do-app"); });
       timers.push(setInterval(lerContadorEReagir, INTERVALO_DOM_MS));
       timers.push(setInterval(verificarLembretes, VERIFICAR_AGENDA_MS));
+      timers.push(setInterval(function () { atualizarLembrete(); refletirLateral(); }, 1000));
       lerContadorEReagir();
       if (Atencao) {
         Atencao.manterTelaAcesa(true);

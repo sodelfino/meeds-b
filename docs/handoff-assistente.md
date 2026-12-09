@@ -8,7 +8,7 @@ Destino: userscript ES5 sem dependências, em Shadow DOM (`src/alarme.js` monta 
 O Meeds B passa a ser **irmão do Assistente Meeds** (meeds-suite): mesma lateral, mesmos cartões de aviso, mesma faixa vermelha. São os mesmos médicos, e eles já sabem usar esse layout. Ele junta duas funções:
 
 1. **Alarme de fila**, que já existe: Completo, Discreto e Silencioso.
-2. **Lembrete de consulta agendada**, novo na 1.7: aviso 2 minutos antes, ou "já começou" se a aba acordou atrasada.
+2. **Lembrete de consulta agendada**, novo na 1.7: aviso 5 minutos antes (eram 2 na 1.7.0), ou "já começou" se a aba acordou atrasada.
 
 Contexto de uso: plantão de teleconsulta, metade no computador com várias janelas abertas, metade no iPad. O médico precisa entender em 1 segundo o que aconteceu e agir com um toque. Quando nada está acontecendo, o assistente fica recolhido e translúcido.
 
@@ -93,7 +93,7 @@ Escala de tipo:
 
 | Estado | Título | Subtítulo | Destaque | Frase | Pílula | Ações |
 |---|---|---|---|---|---|---|
-| Agenda, 2 min antes | Consulta em 2 minutos | Agenda de hoje · {dia da semana}, {dd/mm} | {hh}h{mm} + {Especialidade} | Falta pouquinho! Sua consulta já vai começar. Bom atendimento! | começa em {m:ss}, ao vivo | **Abrir agenda** · Ok |
+| Agenda, 5 min antes | Consulta em 5 minutos | Agenda de hoje · {dia da semana}, {dd/mm} | {hh}h{mm} + {Especialidade} | Falta pouquinho! Sua consulta já vai começar. Bom atendimento! | começa em {m:ss}, ao vivo | **Abrir agenda** · Ok |
 | Agenda, já começou | Sua consulta já começou | idem | idem | Está no horário. O paciente pode estar esperando por você. | começou há {n} min | **Abrir agenda** · Ok |
 | Fila, Discreto | Novo paciente na fila (ou "Paciente ainda aguardando" no repique) | Pronto atendimento · {Cidade}, quando a cidade é lida com segurança | {n} + aguardando | — | o mais antigo há {n} min | **Ir para a fila** · Ok |
 | Fila, Completo (faixa) | Novo paciente na fila! | — | — | {n} aguardando · o mais antigo há {n} min | — | Silenciar 1 min |

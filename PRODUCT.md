@@ -12,7 +12,7 @@ Médicos de teleconsulta do Meeds Doctor (`doctor.calltechsaude.com.br`), que at
 
 ## Product Purpose
 
-O Meeds B é um userscript (Tampermonkey e app Userscripts no Safari) que leva os avisos do Meeds Doctor até onde o médico está. O app só avisa dentro da própria aba, com um toast que ninguém vê quando o médico está em outra janela. O Meeds B avisa quando chega paciente na fila e, desde a 1.7, 2 minutos antes de cada consulta agendada. Sucesso é o paciente não esperar porque o médico não soube.
+O Meeds B é um userscript (Tampermonkey e app Userscripts no Safari) que leva os avisos do Meeds Doctor até onde o médico está. O app só avisa dentro da própria aba, com um toast que ninguém vê quando o médico está em outra janela. O Meeds B avisa quando chega paciente na fila e, desde a 1.7, 5 minutos antes (2 minutos na 1.7.0) de cada consulta agendada. Sucesso é o paciente não esperar porque o médico não soube.
 
 ## Positioning
 
@@ -28,7 +28,7 @@ Ele vive dentro da tela do próprio Meeds Doctor e lê o que o app já sabe (a f
 ## Capabilities and Constraints
 
 - Fila: sabe quantos aguardam e há quanto tempo (`waitingSince`); detecta "Atender" e quando outro médico já puxou o paciente.
-- Agenda: sabe horário, fim do horário e especialidade de cada consulta agendada da semana; lembra 2 min antes, ou "já começou" se a aba acordou atrasada.
+- Agenda: sabe horário, fim do horário e especialidade de cada consulta agendada da semana; lembra 5 min antes, ou "já começou" se a aba acordou atrasada.
 - Só funciona com a aba do Meeds Doctor aberta e logada. Aba suspensa pelo navegador não avisa.
 - Atualiza-se sozinho pelo GitHub (`sodelfino/meeds-b`), com aviso de versão nova.
 - Código ES5 sem dependências, concatenado num arquivo só.

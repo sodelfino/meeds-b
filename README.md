@@ -16,7 +16,7 @@ ninguém.
 
 1. Instale o **Tampermonkey** pela loja do seu navegador (uma vez só).
 2. Clique em **➜ Instalar o Meeds B**, acima, e depois em **Instalar** na tela do Tampermonkey.
-3. Abra o Meeds Doctor (`doctor.calltechsaude.com.br`). O sino 🔔 aparece no canto inferior direito, e um cartão pergunta se você quer ser avisado também quando estiver em outro programa — diga **Sim, ativar**.
+3. Abra o Meeds Doctor (`doctor.calltechsaude.com.br`). A lateral do Meeds B (sigla **B**, sino, agenda e engrenagem) aparece no canto inferior direito, e um cartão pergunta se você quer ser avisado também quando estiver em outro programa — diga **Sim, ativar**.
 
 Depois disso ele **se atualiza sozinho**, e ao clicar no sino ele também confere se há versão nova.
 
@@ -71,8 +71,16 @@ avisar, não sobre o quanto incomodar.
 
 Não existe mais uma chave separada de "alarme ligado": desligar de vez é
 exatamente o que 🔕 Silencioso já faz. Para abrir os ajustes (som, volume,
-janela de aviso), clique na ⚙️ ao lado do sino — clique direito ou
-shift+clique no próprio sino também funcionam, para quem prefere.
+janela de aviso, lembrete de agenda), clique na engrenagem da lateral — clique
+direito ou shift+clique no próprio sino também funcionam, para quem prefere.
+
+### O visual (1.8)
+
+Desde a 1.8 o Meeds B usa o mesmo layout do Assistente Meeds: uma lateral branca
+no canto, recolhida e translúcida enquanto nada acontece, e cartões de aviso ao
+lado dela. Os médicos são os mesmos, então não há nada novo para aprender. No iPad,
+a lateral vira uma barra embaixo, e os botões crescem para o toque. O protótipo
+e a especificação ficam em `prototipo/assistente.html` e `docs/handoff-assistente.md`.
 
 A lista de sons muda junto com a intensidade. As sirenes foram feitas para
 repetir e soam truncadas se tocadas uma vez só, então o modo discreto só oferece
@@ -128,13 +136,15 @@ tela por minutos. O script cuida disso:
   tira o paciente da conta; erro 4xx mostra "Outro médico já atendeu este
   paciente."
 
-### Lembrete de consulta agendada (1.7)
+### Lembrete de consulta agendada (1.7, 5 min desde a 1.8)
 
 Consulta agendada não passa pela fila, então o alarme de fila nunca a via. Agora,
-**2 minutos antes** do horário, o médico recebe um som curto, um cartão na tela e,
+**5 minutos antes** do horário, o médico recebe um som curto, um cartão na tela e,
 fora da aba, uma notificação do sistema, que abre a Agenda ao ser clicada.
-O texto é "📅 Sua consulta começa em 2 minutos" e "Falta pouquinho! A consulta de
-Clínico Geral das 11h30 já vai começar. Bom atendimento!".
+O cartão mostra a hora em destaque, a especialidade e uma contagem regressiva
+("começa em 4:32"); ao passar do horário, ele fica âmbar e diz "Sua consulta já
+começou". A notificação diz "📅 Sua consulta começa em 5 minutos". Dá para
+desligar o lembrete nos ajustes ("Lembrar das consultas agendadas").
 
 - **Sem clique automático.** O script não clica em "Agenda" sozinho: isso tiraria
   o médico de um atendimento em andamento. Ele consulta a agenda a cada 1 min com
@@ -340,7 +350,7 @@ Estrutura:
 ```
 src/atencao.js   por onde avisar (título, favicone, notificação, tela acesa)
 src/atualizacao.js  confere se há versão nova (ao clicar no sino, no máximo a cada 30 min)
-src/visual.js    o visual do painel (cabeçalho branco, sino em SVG), igual ao Assistente Meeds
+src/visual.js    cabeçalho branco, sino e ícones em SVG, iguais aos do Assistente Meeds
 src/convite.js   o cartão-convite dos avisos fora da aba e o passo a passo do pop-up
 src/som.js       os sons, sintetizados — sem arquivo externo
                  (os que repetem e os curtos; ver o campo `curto`); o padrão

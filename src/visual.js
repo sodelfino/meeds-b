@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------
- * src/visual.js — cabecalho branco e sino em SVG, como o Assistente Meeds
+ * src/visual.js — cabecalho branco, sino e icones em SVG, como o Assistente Meeds
  * ------------------------------------------------------------------
  * Copiado de ../meeds-suite/core/cabecalho.js e core/icones.js, em ES5 e
  * com global proprio (MeedsBVisual): o medico pode ter os dois scripts
@@ -50,6 +50,21 @@
       '<path d="M3.5 3.5l17 17" stroke="#E03131" stroke-width="2" stroke-linecap="round"/>'),
   };
 
+  /* Da lateral e dos cartoes (mesma grade de 24 do core/icones.js do Suite). */
+  var ICONES = {
+    agenda: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="#fff" stroke="#0B7285" stroke-width="1.6"/><path d="M3.5 7.5a2.5 2.5 0 0 1 2.5-2.5h12a2.5 2.5 0 0 1 2.5 2.5v2h-17z" fill="#99E9F2"/><path d="M3.5 9.5h17" stroke="#0B7285" stroke-width="1.6"/><path d="M8 3v4M16 3v4" stroke="#0B7285" stroke-width="1.6" stroke-linecap="round"/><rect x="13" y="13" width="4" height="4" rx="1" fill="#0B7285"/>'),
+    "agenda-atencao": svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="#fff" stroke="#B45309" stroke-width="1.6"/><path d="M3.5 7.5a2.5 2.5 0 0 1 2.5-2.5h12a2.5 2.5 0 0 1 2.5 2.5v2h-17z" fill="#FDE68A"/><path d="M3.5 9.5h17" stroke="#B45309" stroke-width="1.6"/><path d="M8 3v4M16 3v4" stroke="#B45309" stroke-width="1.6" stroke-linecap="round"/><path d="M12 12.5v3.2M12 18v.2" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>'),
+    fila: svg('<circle cx="9" cy="8" r="3.2" fill="#FFD8A8" stroke="#D9480F" stroke-width="1.6"/><path d="M3.5 19.5c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2" fill="#FFD8A8" stroke="#D9480F" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.5" cy="9" r="2.6" fill="#fff" stroke="#D9480F" stroke-width="1.5"/><path d="M15.5 14.4c2.6-.3 4.6 1.4 5 4.6" stroke="#D9480F" stroke-width="1.5" stroke-linecap="round"/>'),
+    engrenagem: svg('<path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8" stroke="#495057" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="12" r="6.2" fill="#DEE2E6" stroke="#495057" stroke-width="1.6"/><circle cx="12" cy="12" r="2.4" fill="#fff" stroke="#495057" stroke-width="1.6"/>'),
+    relogio: svg('<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+    x: svg('<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+    sirene: svg('<path d="M7 17v-5a5 5 0 0 1 10 0v5" fill="rgba(255,255,255,.3)" stroke="#fff" stroke-width="1.8"/><path d="M5 17h14v3H5z" fill="#fff"/><path d="M12 3v2M4.2 6.2l1.4 1.4M19.8 6.2l-1.4 1.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>'),
+  };
+
+  function icone(nome) {
+    return Object.prototype.hasOwnProperty.call(ICONES, nome) ? ICONES[nome] : "";
+  }
+
   function sino(intensidade) {
     return Object.prototype.hasOwnProperty.call(SINOS, intensidade) ? SINOS[intensidade] : SINOS.completo;
   }
@@ -80,5 +95,5 @@
     );
   }
 
-  raiz.MeedsBVisual = { CSS: CSS, cabecalho: cabecalho, sino: sino };
+  raiz.MeedsBVisual = { CSS: CSS, cabecalho: cabecalho, sino: sino, icone: icone };
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : typeof window !== "undefined" ? window : globalThis);

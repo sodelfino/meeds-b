@@ -18,7 +18,7 @@
 
   var CSS = [
     "#mb-convite {",
-    "  position: fixed; right: 20px; bottom: 90px; z-index: 2147483002; width: 340px; max-width: calc(100vw - 40px);",
+    "  position: fixed; right: 92px; bottom: 24px; z-index: 2147483002; width: 340px; max-width: calc(100vw - 108px);",
     "  background: #fff; color: #1f2a37; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.3);",
     "  font: 400 13.5px/1.5 system-ui, sans-serif; overflow: hidden;",
     "}",
