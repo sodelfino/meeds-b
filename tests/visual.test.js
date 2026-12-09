@@ -22,6 +22,10 @@ ok("intensidade 'toString' nao quebra", V.sino("toString") === V.sino("completo"
 ok("cabecalho escapa titulo", V.cabecalho({ titulo: "<b>", idFechar: "f" }).indexOf("&lt;b&gt;") > -1);
 ok("cabecalho usa o id do fechar", V.cabecalho({ titulo: "t", idFechar: "mb-fechar" }).indexOf('id="mb-fechar"') > -1);
 ok("cabecalho mostra o subtitulo", V.cabecalho({ titulo: "t", subtitulo: "sub" }).indexOf(">sub<") > -1);
+["agenda", "agenda-atencao", "fila", "engrenagem", "relogio", "x", "sirene"].forEach(function (n) {
+  ok("icone " + n + " e svg", /^<svg[\s\S]*<\/svg>$/.test(V.icone(n)));
+});
+ok("icone desconhecido vem vazio", V.icone("toString") === "");
 ok("CSS e texto com msc-head", typeof V.CSS === "string" && V.CSS.indexOf(".msc-head") > -1);
 
 if (falhas) { console.log("\n" + falhas + " falha(s)"); process.exit(1); }

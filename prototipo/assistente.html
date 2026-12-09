@@ -313,7 +313,7 @@
     <fieldset class="grupo estados">
       <legend>Estado</legend>
       <label class="estado"><input type="radio" name="estado" value="repouso" /><span>Repouso<small>Nada acontecendo: lateral recolhida e translúcida</small></span></label>
-      <label class="estado"><input type="radio" name="estado" value="agenda" checked /><span>Consulta em 2 min<small>Lembrete da consulta agendada</small></span></label>
+      <label class="estado"><input type="radio" name="estado" value="agenda" checked /><span>Consulta em 5 min<small>Lembrete da consulta agendada</small></span></label>
       <label class="estado"><input type="radio" name="estado" value="agenda-comecou" /><span>Consulta já começou<small>A aba acordou atrasada</small></span></label>
       <label class="estado"><input type="radio" name="estado" value="fila-discreto" /><span>Paciente na fila · Discreto<small>Cartão no canto, som curto</small></span></label>
       <label class="estado"><input type="radio" name="estado" value="fila-completo" /><span>Paciente na fila · Completo<small>Faixa vermelha, moldura e sirene</small></span></label>
@@ -333,7 +333,7 @@
 
     <button type="button" class="bt-proto" id="repetir">Repetir a chegada do aviso</button>
 
-    <p class="rodape-proto">Hora simulada: 11h28. Consulta das 11h30, Clínico Geral. Fila com 2 pacientes, o mais antigo há 3 min.</p>
+    <p class="rodape-proto">Hora simulada: 11h25. Consulta das 11h30, Clínico Geral. Fila com 2 pacientes, o mais antigo há 3 min.</p>
   </aside>
 
   <main class="palco-area">
@@ -420,7 +420,7 @@
       '<section class="aviso' + (comecou ? " atencao" : "") + '" role="alert" aria-labelledby="av-t">' +
       '<div class="aviso-topo">' +
       '<div class="aviso-ico">' + (comecou ? ICO["agenda-atencao"] : ICO.agenda) + "</div>" +
-      '<div class="aviso-cab"><h3 class="aviso-titulo" id="av-t">' + (comecou ? "Sua consulta já começou" : "Consulta em 2 minutos") + "</h3>" +
+      '<div class="aviso-cab"><h3 class="aviso-titulo" id="av-t">' + (comecou ? "Sua consulta já começou" : "Consulta em 5 minutos") + "</h3>" +
       '<p class="aviso-sub">Agenda de hoje · quarta, 09/12</p></div>' +
       '<button type="button" class="aviso-fechar" aria-label="Fechar aviso">' + ICO.x + "</button>" +
       "</div>" +
@@ -430,7 +430,7 @@
         ? "<p>Está no horário. O paciente pode estar esperando por você.</p>" +
           '<span class="contagem num">' + ICO.relogio + "começou há 4 min</span>"
         : "<p>Falta pouquinho! Sua consulta já vai começar. Bom atendimento!</p>" +
-          '<span class="contagem num" id="contagem" aria-live="off">' + ICO.relogio + "<span>começa em 2:00</span></span>") +
+          '<span class="contagem num" id="contagem" aria-live="off">' + ICO.relogio + "<span>começa em 5:00</span></span>") +
       "</div>" +
       '<div class="aviso-acoes"><button type="button" class="aviso-btn">Abrir agenda</button><button type="button" class="aviso-btn sec">Ok</button></div>' +
       "</section>"
@@ -468,7 +468,7 @@
       '<div><p class="campo-rot">Fila: quanto ele deve incomodar</p><div class="intensidades">' +
       bt("completo", "Completo", "sino") + bt("discreto", "Discreto", "sino-baixo") + bt("silencioso", "Silencioso", "sino-mudo") +
       '</div><p class="dica" id="dica-int">' + dicas[intensidade] + "</p></div>" +
-      '<label class="interruptor"><span>Lembrar das consultas agendadas<small>2 minutos antes do horário, em qualquer intensidade</small></span><input type="checkbox" checked /></label>' +
+      '<label class="interruptor"><span>Lembrar das consultas agendadas<small>5 minutos antes do horário, em qualquer intensidade</small></span><input type="checkbox" checked /></label>' +
       '<div><p class="campo-rot"><label for="vol">Volume</label></p><input type="range" id="vol" min="0" max="100" step="5" value="70" /></div>' +
       '<div class="estado-notif"><span class="ponto" aria-hidden="true"></span>Avisos fora da aba ligados neste navegador.</div>' +
       "</div></section>"
@@ -477,7 +477,7 @@
 
   var LEGENDAS = {
     repouso: "<strong>Repouso.</strong> A lateral fica a 28% de opacidade e volta ao passar o mouse.",
-    agenda: "<strong>Consulta em 2 min.</strong> Cartão de aviso do Suite, com hora em destaque e contagem regressiva.",
+    agenda: "<strong>Consulta em 5 min.</strong> Cartão de aviso do Suite, com hora em destaque e contagem regressiva.",
     "agenda-comecou": "<strong>Já começou.</strong> Mesmo cartão em âmbar, com a borda pulsando 3 vezes.",
     "fila-discreto": "<strong>Discreto.</strong> Cartão no canto e contador vermelho no sino; sai sozinho em 12 s.",
     "fila-completo": "<strong>Completo.</strong> Faixa vermelha, moldura pulsando e sino em alerta, como no Suite.",
@@ -512,7 +512,7 @@
 
     if (fora && estado !== "repouso" && estado !== "ajustes" && estado !== "outro-medico") {
       var ag = estado.indexOf("agenda") === 0;
-      var titulo = ag ? (estado === "agenda" ? "Sua consulta começa em 2 minutos" : "Sua consulta agendada já começou") : "Paciente na fila";
+      var titulo = ag ? (estado === "agenda" ? "Sua consulta começa em 5 minutos" : "Sua consulta agendada já começou") : "Paciente na fila";
       var corpo = ag ? (estado === "agenda" ? "Falta pouquinho! A consulta de Clínico Geral das 11h30 já vai começar. Bom atendimento!" : "A consulta de Clínico Geral das 11h30 está no horário. O paciente pode estar esperando por você.") : "2 aguardando · o mais antigo há 3 min";
       h += '<div class="sistema" role="presentation"><div class="app-ic">' + (ag ? ICO.agenda : ICO.sino) + "</div><div><em>" + (aparelho === "ipad" ? "Safari" : "Chrome") + " · doctor.calltechsaude.com.br</em><b>" + titulo + "</b><span>" + corpo + "</span></div></div>";
       if (!ag) h += '<div class="aba-titulo num"><i>2</i>(2) Meeds Doctor</div>';
@@ -522,7 +522,7 @@
     document.getElementById("legenda-estado").innerHTML = LEGENDAS[estado];
 
     if (estado === "agenda") {
-      var restante = 120;
+      var restante = 300;
       var el = document.querySelector("#contagem span");
       timerContagem = setInterval(function () {
         restante = Math.max(0, restante - 1);

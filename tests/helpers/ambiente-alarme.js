@@ -442,7 +442,7 @@ function criarAmbiente(opcoes) {
       (stubDe(id)._ouvintes.keydown || []).forEach((f) => f({ key, preventDefault() {}, stopPropagation() {} }));
     },
     mudarIntensidade(valor) {
-      (stubDe("mb-intensidade")._ouvintes.change || []).forEach((f) => f({ target: { value: valor } }));
+      A.clicar("mb-int-" + valor);
     },
 
     cartao() {
