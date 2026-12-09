@@ -127,6 +127,24 @@ const tick = () => new Promise((r) => setImmediate(r));
     ok("aos 30 min outro fetch", A.chamadasDeMeta.length === 2, A.chamadasDeMeta.length);
   });
 
+  cenario("abrir os ajustes confere a versao na hora", () => {
+    const A = ligar({ guardado: {} });
+    A.respostasDeMeta.push(meta("1.7.0"));
+    A.clicar("mb-config");
+    ok("consultou ao abrir, sem clicar no sino", A.chamadasDeMeta.length === 1, A.chamadasDeMeta.length);
+    ok("diz que saiu versao nova", A.ui("mb-versao-texto").textContent === "Saiu a versão 1.7.0 (você usa a 1.6.0).", A.ui("mb-versao-texto").textContent);
+    ok("mostra o botao", A.ui("mb-versao-atualizar").hidden === false);
+    A.clicar("mb-versao-atualizar");
+    ok("Atualizar agora abre o .user.js", A.janelasAbertas().indexOf(RAW + "meeds-b.user.js") >= 0);
+    A.clicar("mb-config"); A.clicar("mb-config");
+    ok("fechar e abrir em menos de 1 min nao consulta de novo", A.chamadasDeMeta.length === 1, A.chamadasDeMeta.length);
+    const B = ligar({ guardado: {} });
+    B.respostasDeMeta.push(meta("1.6.0"));
+    B.clicar("mb-config");
+    ok("em dia: diz que e a mais recente", /mais recente/.test(B.ui("mb-versao-texto").textContent), B.ui("mb-versao-texto").textContent);
+    ok("em dia: sem botao", B.ui("mb-versao-atualizar").hidden === true);
+  });
+
   cenario("o sino continua ciclando a intensidade", () => {
     const A = ligar({ guardado: {} });
     A.respostasDeMeta.push(meta("1.7.0"));

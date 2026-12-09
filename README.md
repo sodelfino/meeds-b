@@ -291,6 +291,11 @@ em dia, não aparece nada. Se houver versão nova, um cartão acima do sino perg
 "Atualizar agora?"; o botão abre a tela de atualização do Tampermonkey (ou do app
 Userscripts, no iPad) — quem confirma é você.
 
+Para ver na hora, abra os ajustes (engrenagem): o topo do painel confere a versão
+naquele momento e diz "Você está na versão mais recente" ou "Saiu a versão X",
+com o botão **Atualizar agora** ali mesmo. Abrir de novo em menos de 1 minuto
+reaproveita a última resposta.
+
 ## Privacidade
 
 - **O nome do paciente nunca é guardado, registrado, exibido nem enviado**, em

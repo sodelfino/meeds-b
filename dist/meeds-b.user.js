@@ -2687,6 +2687,11 @@
   /* o clique no sino so consulta a versao publicada a cada 30 min (em memoria) */
   var INTERVALO_VERIFICAR_ATUALIZACAO_MS = 30 * 60000;
   var ultimaVerificacaoEm = null;
+  /* Abrir os ajustes e "ver se saiu versao nova": confere na hora, e so
+   * repete depois de 1 min (abrir e fechar o painel nao vira rajada). */
+  var INTERVALO_CONFERIR_NO_PAINEL_MS = 60000;
+  var conferidoNoPainelEm = null;
+  var instalarNovaVersao = null;  // .user.js da versao nova achada pelo painel
   /* menor que o frescor (40 s): um erro so nao pode calar o lembrete seguinte */
   var ESPERA_APOS_ERRO_MS = 30000;
   /* rede presa (Wi-Fi trocando, notebook acordando) nunca termina sozinha */
@@ -3096,6 +3101,11 @@
     "#mb-painel button.acao:hover { background: var(--ms-tinta-fundo); }",
     "#mb-painel button.acao:disabled { opacity: .45; cursor: default; }",
     "#mb-liberar[hidden] { display: none; }",
+    ".mb-versao { margin: 12px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--ms-fundo-2);",
+    "  font-size: 12.5px; color: var(--ms-texto-2); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }",
+    ".mb-versao[hidden], .mb-versao button[hidden] { display: none; }",
+    ".mb-versao.nova { background: var(--ms-tinta-fundo); color: var(--ms-tinta-escura); font-weight: 600; }",
+    ".mb-versao span { flex: 1; min-width: 160px; }",
     /* Os cartoes de aviso do Suite (.ms-aviso): nascem ao lado da lateral,
        perto do sino que os originou, e empilham (agenda e fila convivem). */
     ".mb-avisos { position: fixed; right: 92px; bottom: 24px; z-index: 2147483001; width: min(380px, calc(100vw - 108px));",
@@ -3188,6 +3198,8 @@
       "</div>" +
       '<div id="mb-painel" role="dialog" aria-labelledby="mb-painel-titulo" hidden>' +
       '  <div id="mb-cabecalho"></div>' +
+      '  <div class="mb-versao" id="mb-versao" role="status" hidden><span id="mb-versao-texto"></span>' +
+      '    <button type="button" class="mb-aviso-btn" id="mb-versao-atualizar" hidden>Atualizar agora</button></div>' +
       '  <span class="mb-rotulo" id="mb-intensidade-rotulo">Quanto o alarme de fila deve incomodar</span>' +
       '  <div class="mb-intensidades" role="group" aria-labelledby="mb-intensidade-rotulo">' +
       ORDEM_INTENSIDADE.map(function (k) {
@@ -3258,6 +3270,9 @@
     shadow.getElementById("mb-lembrete-ok").addEventListener("click", esconderLembrete);
     shadow.getElementById("mb-lembrete-abrir").addEventListener("click", abrirAgenda);
     shadow.getElementById("mb-agenda").addEventListener("click", abrirAgenda);
+    shadow.getElementById("mb-versao-atualizar").addEventListener("click", function () {
+      if (instalarNovaVersao) raiz.open(instalarNovaVersao, "_blank"); // o Tampermonkey/Userscripts mostra a tela de atualizacao
+    });
     elPainel.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") elPainel.hidden = true;
     });
@@ -3437,7 +3452,40 @@
 
   function abrirPainel() {
     elPainel.hidden = !elPainel.hidden;
-    if (!elPainel.hidden) refletirEstado();
+    if (!elPainel.hidden) {
+      refletirEstado();
+      conferirVersaoNoPainel();
+    }
+  }
+
+  /* Diz no topo do painel se ha versao nova, com o botao de atualizar ali
+   * mesmo: o medico abre os ajustes e ja ve, sem esperar o clique no sino. */
+  function conferirVersaoNoPainel() {
+    var caixa = shadow.getElementById("mb-versao");
+    if (!Atualizacao || !raiz.MeedsBVersao) return;
+    var agora = Date.now();
+    if (conferidoNoPainelEm !== null && agora - conferidoNoPainelEm < INTERVALO_CONFERIR_NO_PAINEL_MS) return;
+    conferidoNoPainelEm = agora;
+    var texto = shadow.getElementById("mb-versao-texto");
+    var botao = shadow.getElementById("mb-versao-atualizar");
+    var atual = raiz.MeedsBVersao;
+    caixa.hidden = false;
+    caixa.className = "mb-versao";
+    botao.hidden = true;
+    texto.textContent = "Versão " + atual + " · conferindo se há atualização…";
+    var variante = typeof GM_getValue === "function" ? "tampermonkey" : "safari";
+    Atualizacao.verificar(atual, variante, function (r) {
+      if (r.nova) {
+        caixa.className = "mb-versao nova";
+        texto.textContent = "Saiu a versão " + r.versao + " (você usa a " + atual + ").";
+        botao.hidden = false;
+        instalarNovaVersao = r.instalar;
+      } else if (r.versao) {
+        texto.textContent = "Você está na versão mais recente (" + atual + ").";
+      } else {
+        texto.textContent = "Versão " + atual + ". Não deu para conferir atualização agora.";
+      }
+    });
   }
 
   function atualizarBanner() {
