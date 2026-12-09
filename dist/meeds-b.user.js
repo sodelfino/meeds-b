@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meeds B — Alarme de fila
 // @namespace    novetech-meeds-b
-// @version      1.8.0
+// @version      1.8.1
 // @description  Avisa quando entra paciente na fila do Pronto Atendimento do Meeds Doctor e 5 minutos antes de cada consulta agendada, mesmo com a aba de fundo ou o navegador minimizado. O nome e o CPF do paciente nunca aparecem nos avisos.
 // @author       Marcelo
 // @match        https://doctor.calltechsaude.com.br/*
@@ -1624,6 +1624,8 @@
 
   var CAMINHO = "/api/doctor/schedule/appointments";
   var ANTECEDENCIA_MS = 5 * 60000;
+  /* passou do horario e a consulta nao foi iniciada: insiste nesse ritmo */
+  var REPIQUE_MS = 60000;
   /* olha a semana de daqui a 5 min: no domingo 23h58 ja busca a segunda */
   var FOLGA_SEMANA_MS = 5 * 60000;
   /* estados que dizem "nao ha mais o que lembrar"; estado desconhecido lembra (falha aberta) */
@@ -1676,10 +1678,16 @@
     return saida;
   }
 
-  /* da janela de 5 min antes ate o fim do horario: aba dormindo que acorda atrasada ainda avisa */
-  function lembretesDevidos(consultas, agoraMs, jaAvisados) {
+  /* avisadoEm: Map chave -> quando avisou. Avisa 5 min antes (ou ao acordar
+   * atrasado), de novo na hora, e depois a cada 1 min ate o fim do horario.
+   * Consulta iniciada some da lista (ENCERRADA/startedAt), e com ela o aviso. */
+  function lembretesDevidos(consultas, agoraMs, avisadoEm) {
     return (consultas || []).filter(function (c) {
-      return !jaAvisados.has(c.chave) && agoraMs >= c.inicio - ANTECEDENCIA_MS && agoraMs < c.fim;
+      if (agoraMs < c.inicio - ANTECEDENCIA_MS || agoraMs >= c.fim) return false;
+      if (!avisadoEm.has(c.chave)) return true;
+      if (agoraMs < c.inicio) return false;
+      var ultimo = avisadoEm.get(c.chave);
+      return ultimo < c.inicio || agoraMs - ultimo >= REPIQUE_MS;
     });
   }
 
@@ -1768,6 +1776,7 @@
     janela: false,                // pop-up: opcional, nasce desligado
     convite: "pendente",          // "pendente" | "visto": o convite aos avisos fora da aba aparece uma vez
     lembreteAgenda: true,         // lembrete 5 min antes das consultas agendadas
+    somAgenda: "alerta-3-notas",  // som proprio do lembrete de agenda ("nenhum" = so cartao e notificacao)
   };
 
   /* ------------------------------------------------------------------
@@ -1958,6 +1967,7 @@
       janela: guardado.janela === true,
       convite: guardado.convite === "visto" ? "visto" : PADRAO.convite,
       lembreteAgenda: guardado.lembreteAgenda !== false,
+      somAgenda: guardado.somAgenda === "nenhum" || SONS[guardado.somAgenda] ? guardado.somAgenda : PADRAO.somAgenda,
     };
   }
 
@@ -2687,6 +2697,11 @@
   /* o clique no sino so consulta a versao publicada a cada 30 min (em memoria) */
   var INTERVALO_VERIFICAR_ATUALIZACAO_MS = 30 * 60000;
   var ultimaVerificacaoEm = null;
+  /* Abrir os ajustes e "ver se saiu versao nova": confere na hora, e so
+   * repete depois de 1 min (abrir e fechar o painel nao vira rajada). */
+  var INTERVALO_CONFERIR_NO_PAINEL_MS = 60000;
+  var conferidoNoPainelEm = null;
+  var instalarNovaVersao = null;  // .user.js da versao nova achada pelo painel
   /* menor que o frescor (40 s): um erro so nao pode calar o lembrete seguinte */
   var ESPERA_APOS_ERRO_MS = 30000;
   /* rede presa (Wi-Fi trocando, notebook acordando) nunca termina sozinha */
@@ -2826,26 +2841,33 @@
   /* ------------------------------------------------------------------
    * LEMBRETE DE CONSULTA AGENDADA (regras em src/agenda.js)
    * ------------------------------------------------------------------
-   * Mesmo token e mesmo host da consulta da fila; um GET por minuto (a API
-   * aceita 600). O relogio e checado a cada 15 s porque aba de fundo tem
+   * Mesmo token e mesmo host da consulta da fila; um GET a cada 30 s (a API
+   * aceita 600 por minuto). Era 1 min, e o Jam de 09/12 mostrou o custo: a
+   * tela leu a agenda vazia, a consulta foi criada em cima da hora e o
+   * medico abriu a Agenda antes da nossa leitura seguinte. O relogio e checado a cada 15 s porque aba de fundo tem
    * timer atrasado pelo navegador — checar mais vezes reduz o atraso.
    * ------------------------------------------------------------------ */
-  var INTERVALO_AGENDA_MS = 60000;
+  var INTERVALO_AGENDA_MS = 30000;
   var VERIFICAR_AGENDA_MS = 15000;
   var consultasDaAgenda = [];     // so horario/especialidade/chave, nunca paciente
   var agendaPedidaEm = 0;
-  var lembretesFeitos = new Set();
+  var lembretesFeitos = new Map(); // chave -> quando avisou (para repetir apos o horario)
+  var agendaLidaEm = 0;
+  /* insistir exige leitura recente: sem ela nao da para saber se ja iniciou */
+  var FRESCOR_PARA_REPETIR_MS = 2 * 60000;
 
   var agendaEmAndamento = false;
+  var ultimaContagemLogada = -1;
 
   /* chamado so com resposta da semana vigiada (o gancho filtra pela URL) */
   function aoResponderAgenda(json) {
     var lista = Agenda.consultasAgendadas(json);
     if (!lista) return;
-    agendaPedidaEm = Date.now(); // a tela acabou de buscar: a nossa consulta espera mais 1 min
-    consultasDaAgenda = lista; // substitui: cancelada ou remarcada some daqui
+    agendaPedidaEm = agendaLidaEm = Date.now(); // a tela acabou de buscar: a nossa consulta espera o proximo ciclo
+    consultasDaAgenda = lista; // substitui: cancelada, remarcada ou iniciada some daqui
     var vigentes = new Set(lista.map(function (c) { return c.chave; }));
-    lembretesFeitos.forEach(function (k) { if (!vigentes.has(k)) lembretesFeitos.delete(k); });
+    lembretesFeitos.forEach(function (_, k) { if (!vigentes.has(k)) lembretesFeitos.delete(k); });
+    if (lembreteAtual && !vigentes.has(lembreteAtual.chave)) esconderLembrete(); // iniciou ou cancelou
     verificarLembretes();
   }
 
@@ -2864,7 +2886,16 @@
         if (r.status === 401 || r.status === 403) { consultaSuspensa = true; refletirEstado(); }
         return r.ok ? r.json() : null;
       })
-      .then(function (json) { fim(); if (json) aoResponderAgenda(json); })
+      .then(function (json) {
+        fim();
+        if (!json) return;
+        aoResponderAgenda(json);
+        /* uma linha por mudanca, para um Jam provar que a leitura propria roda */
+        if (consultasDaAgenda.length !== ultimaContagemLogada) {
+          ultimaContagemLogada = consultasDaAgenda.length;
+          console.info("[Meeds B] agenda lida sozinha: " + ultimaContagemLogada + " consulta(s) por vir ou em andamento na semana.");
+        }
+      })
       .catch(fim);
   }
 
@@ -2872,16 +2903,28 @@
     if (config.lembreteAgenda === false) return; // desligado nos ajustes: nem consulta a agenda
     var agora = Date.now();
     if (agora - agendaPedidaEm >= INTERVALO_AGENDA_MS) consultarAgenda();
+    var fresca = agora - agendaLidaEm <= FRESCOR_PARA_REPETIR_MS;
     Agenda.lembretesDevidos(consultasDaAgenda, agora, lembretesFeitos).forEach(function (c) {
-      lembretesFeitos.add(c.chave);
+      if (lembretesFeitos.has(c.chave) && !fresca) return;
+      lembretesFeitos.set(c.chave, agora);
       avisarConsulta(c, Agenda.mensagem(c, agora));
     });
   }
 
   /* Avisa nos tres modos: lembrete de agenda foi pedido pelo medico e e raro.
    * Silencioso so tira o som. */
+  /* O som da agenda e do medico para a agenda, separado da intensidade da
+   * fila: antes usava o som curto do Discreto e passava despercebido. Toca
+   * duas vezes, como o Discreto faz, porque uma vez so some num plantao. */
+  function tocarSomDaAgenda() {
+    var som = SONS[config.somAgenda];
+    if (!som) return; // "nenhum"
+    tocarUmaVez(som);
+    setTimeout(function () { tocarUmaVez(som); }, som.intervaloMs || 1500);
+  }
+
   function avisarConsulta(c, m) {
-    if (config.intensidade !== "silencioso") tocarUmaVez(SONS[config.somCurto]);
+    tocarSomDaAgenda();
     mostrarLembrete(c);
     if (Atencao && Atencao.ondeEstaOMedico() === "fora") {
       Atencao.notificar({
@@ -2889,7 +2932,10 @@
         corpo: m.corpo,
         tag: "meeds-b-agenda",
         exigeInteracao: true,
-        aoClicar: abrirAgenda,
+        /* sem aoClicar: o clique so traz a aba para frente. Trocar de tela
+         * daqui tiraria o medico de um atendimento em curso (a notificacao
+         * repete a cada minuto e pode ser clicada no meio de outra consulta).
+         * Ir para a Agenda fica com os botoes do cartao e da lateral. */
       });
     }
   }
@@ -3096,6 +3142,11 @@
     "#mb-painel button.acao:hover { background: var(--ms-tinta-fundo); }",
     "#mb-painel button.acao:disabled { opacity: .45; cursor: default; }",
     "#mb-liberar[hidden] { display: none; }",
+    ".mb-versao { margin: 12px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--ms-fundo-2);",
+    "  font-size: 12.5px; color: var(--ms-texto-2); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }",
+    ".mb-versao[hidden], .mb-versao button[hidden] { display: none; }",
+    ".mb-versao.nova { background: var(--ms-tinta-fundo); color: var(--ms-tinta-escura); font-weight: 600; }",
+    ".mb-versao span { flex: 1; min-width: 160px; }",
     /* Os cartoes de aviso do Suite (.ms-aviso): nascem ao lado da lateral,
        perto do sino que os originou, e empilham (agenda e fila convivem). */
     ".mb-avisos { position: fixed; right: 92px; bottom: 24px; z-index: 2147483001; width: min(380px, calc(100vw - 108px));",
@@ -3188,6 +3239,8 @@
       "</div>" +
       '<div id="mb-painel" role="dialog" aria-labelledby="mb-painel-titulo" hidden>' +
       '  <div id="mb-cabecalho"></div>' +
+      '  <div class="mb-versao" id="mb-versao" role="status" hidden><span id="mb-versao-texto"></span>' +
+      '    <button type="button" class="mb-aviso-btn" id="mb-versao-atualizar" hidden>Atualizar agora</button></div>' +
       '  <span class="mb-rotulo" id="mb-intensidade-rotulo">Quanto o alarme de fila deve incomodar</span>' +
       '  <div class="mb-intensidades" role="group" aria-labelledby="mb-intensidade-rotulo">' +
       ORDEM_INTENSIDADE.map(function (k) {
@@ -3199,6 +3252,9 @@
       '  <label class="mb-linha mb-chave" for="mb-lembrete-agenda"><span>Lembrar das consultas agendadas' +
       "    <small>5 minutos antes do horário, em qualquer intensidade</small></span>" +
       '    <input type="checkbox" id="mb-lembrete-agenda" /></label>' +
+      '  <label class="mb-rotulo" for="mb-som-agenda">Som do lembrete de agenda</label><select id="mb-som-agenda">' +
+      Object.keys(SONS).map(function (id) { return '<option value="' + id + '">' + SONS[id].nome + "</option>"; }).join("") +
+      '<option value="nenhum">Sem som (só cartão e notificação)</option></select>' +
       '  <label class="mb-rotulo" for="mb-som" id="mb-som-rotulo">Som</label><select id="mb-som"></select>' +
       '  <label class="mb-rotulo" for="mb-volume">Volume</label><input type="range" id="mb-volume" min="0" max="100" step="5" />' +
       '  <button type="button" class="acao" id="mb-testar">Testar som</button>' +
@@ -3258,6 +3314,9 @@
     shadow.getElementById("mb-lembrete-ok").addEventListener("click", esconderLembrete);
     shadow.getElementById("mb-lembrete-abrir").addEventListener("click", abrirAgenda);
     shadow.getElementById("mb-agenda").addEventListener("click", abrirAgenda);
+    shadow.getElementById("mb-versao-atualizar").addEventListener("click", function () {
+      if (instalarNovaVersao) raiz.open(instalarNovaVersao, "_blank"); // o Tampermonkey/Userscripts mostra a tela de atualizacao
+    });
     elPainel.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") elPainel.hidden = true;
     });
@@ -3317,6 +3376,12 @@
         gravar();
         refletir();
       });
+    });
+    shadow.getElementById("mb-som-agenda").addEventListener("change", function (ev) {
+      config.somAgenda = ev.target.value;
+      gravar();
+      contexto();
+      tocarSomDaAgenda(); // a amostra na hora, como na lista do alarme
     });
     shadow.getElementById("mb-lembrete-agenda").addEventListener("change", function (ev) {
       config.lembreteAgenda = ev.target.checked;
@@ -3437,7 +3502,40 @@
 
   function abrirPainel() {
     elPainel.hidden = !elPainel.hidden;
-    if (!elPainel.hidden) refletirEstado();
+    if (!elPainel.hidden) {
+      refletirEstado();
+      conferirVersaoNoPainel();
+    }
+  }
+
+  /* Diz no topo do painel se ha versao nova, com o botao de atualizar ali
+   * mesmo: o medico abre os ajustes e ja ve, sem esperar o clique no sino. */
+  function conferirVersaoNoPainel() {
+    var caixa = shadow.getElementById("mb-versao");
+    if (!Atualizacao || !raiz.MeedsBVersao) return;
+    var agora = Date.now();
+    if (conferidoNoPainelEm !== null && agora - conferidoNoPainelEm < INTERVALO_CONFERIR_NO_PAINEL_MS) return;
+    conferidoNoPainelEm = agora;
+    var texto = shadow.getElementById("mb-versao-texto");
+    var botao = shadow.getElementById("mb-versao-atualizar");
+    var atual = raiz.MeedsBVersao;
+    caixa.hidden = false;
+    caixa.className = "mb-versao";
+    botao.hidden = true;
+    texto.textContent = "Versão " + atual + " · conferindo se há atualização…";
+    var variante = typeof GM_getValue === "function" ? "tampermonkey" : "safari";
+    Atualizacao.verificar(atual, variante, function (r) {
+      if (r.nova) {
+        caixa.className = "mb-versao nova";
+        texto.textContent = "Saiu a versão " + r.versao + " (você usa a " + atual + ").";
+        botao.hidden = false;
+        instalarNovaVersao = r.instalar;
+      } else if (r.versao) {
+        texto.textContent = "Você está na versão mais recente (" + atual + ").";
+      } else {
+        texto.textContent = "Versão " + atual + ". Não deu para conferir atualização agora.";
+      }
+    });
   }
 
   function atualizarBanner() {
@@ -3469,7 +3567,7 @@
       if (sel) sel.value = curto ? config.somCurto : config.som;
       var rotuloSom = shadow.getElementById("mb-som-rotulo");
       if (rotuloSom) {
-        rotuloSom.textContent = curto ? "Som curto (modo discreto)" : "Som (modo completo)";
+        rotuloSom.textContent = curto ? "Som da fila (modo discreto)" : "Som da fila (modo completo)";
       }
       /* No silencioso nao toca som nenhum. Deixar a lista e o botao de
        * testar ativos ali seria oferecer um controle que nao faz nada —
@@ -3486,6 +3584,7 @@
         shadow.getElementById("mb-int-" + k).setAttribute("aria-pressed", String(k === config.intensidade));
       });
       shadow.getElementById("mb-lembrete-agenda").checked = config.lembreteAgenda !== false;
+      shadow.getElementById("mb-som-agenda").value = config.somAgenda;
       refletirLateral();
       refletirJanela();
     }
@@ -3656,6 +3755,6 @@
 /* ===== partida ===== */
 (function (raiz) {
   "use strict";
-  raiz.MeedsBVersao = "1.8.0";
+  raiz.MeedsBVersao = "1.8.1";
   raiz.MeedsB.iniciar();
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : window);

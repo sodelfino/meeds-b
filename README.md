@@ -140,20 +140,28 @@ tela por minutos. O script cuida disso:
 
 Consulta agendada não passa pela fila, então o alarme de fila nunca a via. Agora,
 **5 minutos antes** do horário, o médico recebe um som curto, um cartão na tela e,
-fora da aba, uma notificação do sistema, que abre a Agenda ao ser clicada.
+fora da aba, uma notificação do sistema. Clicar nela só traz a aba do Meeds para frente, sem trocar de tela (o médico pode estar em atendimento); quem leva à Agenda são os botões do cartão e da lateral.
 O cartão mostra a hora em destaque, a especialidade e uma contagem regressiva
 ("começa em 4:32"); ao passar do horário, ele fica âmbar e diz "Sua consulta já
 começou". A notificação diz "📅 Sua consulta começa em 5 minutos". Dá para
 desligar o lembrete nos ajustes ("Lembrar das consultas agendadas").
 
 - **Sem clique automático.** O script não clica em "Agenda" sozinho: isso tiraria
-  o médico de um atendimento em andamento. Ele consulta a agenda a cada 1 min com
+  o médico de um atendimento em andamento. Ele consulta a agenda a cada 30 s com
   o mesmo acesso da fila e, quando o médico abre a Agenda, aproveita esses dados.
+  Cada leitura própria que muda a contagem deixa uma linha no console
+  (`[Meeds B] agenda lida sozinha: …`), para um Jam mostrar que ela roda.
+- **Passou do horário e não iniciou?** Ele avisa 5 min antes, de novo na hora
+  marcada e, depois, **a cada 1 minuto** até a consulta ser iniciada ou o horário
+  acabar. "Ok" cala só até o minuto seguinte. Para repetir, ele exige uma leitura
+  da agenda de no máximo 2 min (sem ela não dá para saber se a consulta já começou).
 - **Cancelou ou remarcou?** Cada leitura substitui a anterior: a consulta cancelada
   some sem tocar, e a remarcada ganha um lembrete novo.
 - **Aba de fundo ou que dormiu.** O relógio é conferido a cada 15 s, e quem acorda
   atrasado ainda é avisado ("já começou") enquanto o horário não termina.
-- **Silencioso** só tira o som; o cartão e a notificação continuam.
+- **Som próprio.** O lembrete tem o próprio som nos ajustes ("Som do lembrete de
+  agenda", padrão: Alerta de 3 notas, tocado duas vezes), separado da intensidade
+  da fila. Dá para escolher "Sem som". O Silencioso da fila não cala a agenda.
 - Só horário e especialidade são guardados, em memória. Nome e CPF que a API
   devolve são descartados na leitura.
 
@@ -290,6 +298,11 @@ cabeçalho `.meta.js` publicado, no máximo uma vez a cada 30 minutos). Se estiv
 em dia, não aparece nada. Se houver versão nova, um cartão acima do sino pergunta
 "Atualizar agora?"; o botão abre a tela de atualização do Tampermonkey (ou do app
 Userscripts, no iPad) — quem confirma é você.
+
+Para ver na hora, abra os ajustes (engrenagem): o topo do painel confere a versão
+naquele momento e diz "Você está na versão mais recente" ou "Saiu a versão X",
+com o botão **Atualizar agora** ali mesmo. Abrir de novo em menos de 1 minuto
+reaproveita a última resposta.
 
 ## Privacidade
 

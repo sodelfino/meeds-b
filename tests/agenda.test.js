@@ -6,7 +6,7 @@
  * NUNCA chegam ao aviso.
  * ------------------------------------------------------------------ */
 process.env.TZ = "America/Sao_Paulo";
-const { ligar, filaReal } = require("./helpers/ambiente-alarme");
+const { ligar, filaReal, el } = require("./helpers/ambiente-alarme");
 
 let falhas = 0;
 function ok(nome, cond, obs) {
@@ -51,14 +51,19 @@ const lista = MeedsBAgenda.consultasAgendadas([
 ok("so a agendada de verdade fica (cancelada, iniciada e vaga saem)", lista.length === 1, lista.length);
 ok("nada do paciente sobrevive", !/Fulana|000\.000/.test(JSON.stringify(lista)), JSON.stringify(lista));
 
-const avisados = new Set();
+const avisados = new Map(); // chave -> quando avisou
 const ini = lista[0].inicio;
 ok("6 min antes: ainda nao", MeedsBAgenda.lembretesDevidos(lista, ini - 6 * MIN, avisados).length === 0);
 ok("5 min antes: lembra", MeedsBAgenda.lembretesDevidos(lista, ini - 5 * MIN, avisados).length === 1);
 ok("aba acordou atrasada, dentro do horario: ainda lembra", MeedsBAgenda.lembretesDevidos(lista, ini + 10 * MIN, avisados).length === 1);
 ok("depois do fim: nao lembra", MeedsBAgenda.lembretesDevidos(lista, ini + 30 * MIN, avisados).length === 0);
-avisados.add(lista[0].chave);
-ok("ja avisado: nao repete", MeedsBAgenda.lembretesDevidos(lista, ini - MIN, avisados).length === 0);
+avisados.set(lista[0].chave, ini - 5 * MIN);
+ok("ja avisado antes da hora: nao repete antes do horario", MeedsBAgenda.lembretesDevidos(lista, ini - MIN, avisados).length === 0);
+ok("chegou a hora: avisa de novo", MeedsBAgenda.lembretesDevidos(lista, ini, avisados).length === 1);
+avisados.set(lista[0].chave, ini);
+ok("passou do horario: espera 1 min entre avisos", MeedsBAgenda.lembretesDevidos(lista, ini + 59000, avisados).length === 0);
+ok("passou do horario sem iniciar: avisa a cada 1 min", MeedsBAgenda.lembretesDevidos(lista, ini + 60000, avisados).length === 1);
+ok("no fim do horario para", MeedsBAgenda.lembretesDevidos(lista, ini + 30 * MIN, avisados).length === 0);
 
 const m = MeedsBAgenda.mensagem(lista[0], ini - 5 * MIN);
 ok("titulo amigavel com o tempo", m.titulo === "📅 Sua consulta começa em 5 minutos", m.titulo);
@@ -129,6 +134,82 @@ ok("tela olhando outra semana: nao substitui a lista", !C.notificacoes.some((n) 
 C.appBuscaAgenda(segunda, [slot(ini3)]);
 C.avancar(15000);
 ok("copia o que a tela buscou e avisa, mesmo sem consulta propria", C.notificacoes.some((n) => /consulta/.test(n.titulo)));
+
+/* o caso do Jam de 09/12: a tela leu a agenda vazia e a consulta foi criada
+ * logo depois, ja dentro da janela; ninguem clicou em Agenda de novo */
+const E = ligar({ intensidade: "completo" });
+E.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+E.appBuscaAgenda(MeedsBAgenda.caminhoDaSemana(E.agora()).split("date=")[1], []);
+E.foraDaAba(true);
+const iniE = E.agora() + 2 * MIN;
+for (let i = 0; i < 6; i++) E.respostasDeAgenda.push({ status: 200, corpo: [slot(iniE)] });
+E.avancar(45000);
+ok("criada em cima da hora: avisa em ate 45 s sem a tela ler", E.notificacoes.some((n) => /consulta/.test(n.titulo)), E.chamadasDeAgenda.length + " consulta(s) propria(s)");
+ok("deixa rastro no console da leitura propria", E.textosVisiveis().some((t) => /agenda lida sozinha: 1 consulta/.test(t)));
+
+/* passou do horario e nao iniciou: insiste a cada 1 min ate iniciar */
+const F = ligar({ intensidade: "completo" });
+F.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+const iniF = F.agora() + 6 * MIN;
+const agendada = () => ({ status: 200, corpo: [slot(iniF)] });
+for (let i = 0; i < 40; i++) F.respostasDeAgenda.push(agendada());
+F.foraDaAba(true);
+F.avancar(6 * MIN + 20000); // 5 min antes + na hora
+const naHora = F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length;
+ok("avisa 5 min antes e de novo na hora", naHora === 2, naHora);
+F.avancar(3 * MIN);
+const depois = F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length;
+ok("sem iniciar: mais um aviso por minuto", depois - naHora === 3, depois - naHora);
+F.clicar("mb-lembrete-ok");
+F.avancar(61000);
+ok("Ok so cala ate o proximo minuto", F.ui("mb-lembrete").hidden === false);
+F.respostasDeAgenda.length = 0;
+for (let i = 0; i < 10; i++) F.respostasDeAgenda.push({ status: 200, corpo: [slot(iniF, { consultation: { status: "IN_PROGRESS", startedAt: new Date(F.agora()).toISOString() } })] });
+F.avancar(31000);
+const iniciou = F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length;
+F.avancar(3 * MIN);
+ok("iniciou: para de avisar", F.notificacoes.filter((n) => /consulta/.test(n.titulo)).length === iniciou);
+ok("iniciou: o cartao some", F.ui("mb-lembrete").hidden === true);
+
+/* em atendimento: clicar na notificacao so traz a aba, nunca troca de tela */
+const H = ligar({ intensidade: "completo" });
+const menuAgenda = el("a", "Agenda");
+menuAgenda.cliques = 0;
+menuAgenda.click = () => { menuAgenda.cliques++; };
+H.mostrarTela(el("div", "", [menuAgenda, el("div", "Consulta em andamento")]));
+H.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+for (let i = 0; i < 3; i++) H.respostasDeAgenda.push({ status: 200, corpo: [slot(H.agora() + 4 * MIN)] });
+H.foraDaAba(true);
+H.avancar(20000);
+const avisoH = H.notificacoes.find((n) => /consulta/.test(n.titulo));
+if (avisoH && avisoH.onclick) avisoH.onclick();
+ok("clicar na notificacao nao clica em Agenda", !!avisoH && menuAgenda.cliques === 0, String(menuAgenda.cliques));
+H.clicar("mb-lembrete-abrir");
+ok("o botao Abrir agenda do cartao continua levando a Agenda", menuAgenda.cliques === 1, String(menuAgenda.cliques));
+
+/* leitura parada (sem rede): nao insiste com dado velho */
+const G = ligar({ intensidade: "completo" });
+G.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+const iniG = G.agora() + 6 * MIN;
+for (let i = 0; i < 4; i++) G.respostasDeAgenda.push({ status: 200, corpo: [slot(iniG)] });
+for (let i = 0; i < 40; i++) G.respostasDeAgenda.push({ status: 500, corpo: {} });
+G.foraDaAba(true);
+G.avancar(10 * MIN);
+const g1 = G.notificacoes.filter((n) => /consulta/.test(n.titulo)).length;
+G.avancar(3 * MIN);
+ok("sem leitura nova ha mais de 2 min: nao repete", G.notificacoes.filter((n) => /consulta/.test(n.titulo)).length === g1, g1);
+
+/* som da agenda separado da intensidade da fila */
+function somAoLembrar(guardado) {
+  const S = ligar({ guardado });
+  S.appBuscaFila(filaReal([]), { headers: { Authorization: "Bearer T" } });
+  for (let i = 0; i < 3; i++) S.respostasDeAgenda.push({ status: 200, corpo: [slot(S.agora() + 7 * MIN)] });
+  const antes = S.sons.length;
+  S.avancar(2 * MIN + 20000);
+  return S.sons.length - antes;
+}
+ok("fila em silencioso: a agenda ainda toca o som dela", somAoLembrar({ intensidade: "silencioso" }) >= 2);
+ok("agenda 'sem som': nao toca", somAoLembrar({ intensidade: "completo", somAgenda: "nenhum" }) === 0);
 
 console.log(falhas ? "\n" + falhas + " FALHA(S)" : "\ntudo certo");
 process.exit(falhas ? 1 : 0);

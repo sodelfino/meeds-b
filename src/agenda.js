@@ -19,6 +19,8 @@
 
   var CAMINHO = "/api/doctor/schedule/appointments";
   var ANTECEDENCIA_MS = 5 * 60000;
+  /* passou do horario e a consulta nao foi iniciada: insiste nesse ritmo */
+  var REPIQUE_MS = 60000;
   /* olha a semana de daqui a 5 min: no domingo 23h58 ja busca a segunda */
   var FOLGA_SEMANA_MS = 5 * 60000;
   /* estados que dizem "nao ha mais o que lembrar"; estado desconhecido lembra (falha aberta) */
@@ -71,10 +73,16 @@
     return saida;
   }
 
-  /* da janela de 5 min antes ate o fim do horario: aba dormindo que acorda atrasada ainda avisa */
-  function lembretesDevidos(consultas, agoraMs, jaAvisados) {
+  /* avisadoEm: Map chave -> quando avisou. Avisa 5 min antes (ou ao acordar
+   * atrasado), de novo na hora, e depois a cada 1 min ate o fim do horario.
+   * Consulta iniciada some da lista (ENCERRADA/startedAt), e com ela o aviso. */
+  function lembretesDevidos(consultas, agoraMs, avisadoEm) {
     return (consultas || []).filter(function (c) {
-      return !jaAvisados.has(c.chave) && agoraMs >= c.inicio - ANTECEDENCIA_MS && agoraMs < c.fim;
+      if (agoraMs < c.inicio - ANTECEDENCIA_MS || agoraMs >= c.fim) return false;
+      if (!avisadoEm.has(c.chave)) return true;
+      if (agoraMs < c.inicio) return false;
+      var ultimo = avisadoEm.get(c.chave);
+      return ultimo < c.inicio || agoraMs - ultimo >= REPIQUE_MS;
     });
   }
 
