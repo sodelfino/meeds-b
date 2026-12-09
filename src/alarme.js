@@ -36,6 +36,7 @@
   var Atualizacao = raiz.MeedsBAtualizacao;
   var Atencao = raiz.MeedsBAtencao;
   var SONS = raiz.MeedsBSom;
+  var Agenda = raiz.MeedsBAgenda;
 
   var CHAVE_CONFIG = "meeds-b:config";
   /* NAO HA MAIS liga/desliga separado. Ate a v1.1.1 existia uma chave
@@ -730,17 +731,20 @@
    * Assistente Meeds (ver a nota de paridade la em cima).
    * ------------------------------------------------------------------ */
   function mostrarCartaoDeChegada(motivo) {
+    var linhas = [];
+    if (ultimaOrigem) linhas.push(ultimaOrigem);
+    linhas.push(textoDoMotivo());
+    mostrarCartao(motivo === "ainda-aguardando" ? "🔔 Paciente ainda aguardando" : "🔔 Novo paciente na fila", linhas);
+  }
+
+  function mostrarCartao(titulo, linhas) {
     if (!elCartao) return;
     var elTitulo = shadow.getElementById("mb-cartao-titulo");
     var elCorpo = shadow.getElementById("mb-cartao-corpo");
     if (!elTitulo || !elCorpo) return;
 
-    elTitulo.textContent =
-      motivo === "ainda-aguardando" ? "🔔 Paciente ainda aguardando" : "🔔 Novo paciente na fila";
+    elTitulo.textContent = titulo;
     elCorpo.innerHTML = "";
-    var linhas = [];
-    if (ultimaOrigem) linhas.push(ultimaOrigem);
-    linhas.push(textoDoMotivo());
     linhas.forEach(function (linha) {
       var p = document.createElement("div");
       p.textContent = linha;
@@ -961,6 +965,32 @@
     timerConsulta = setTimeout(consultarFilaAgora, ms);
   }
 
+  /* GET so de leitura com o token da tela. fetchOriginal, nunca raiz.fetch:
+   * a nossa consulta nao passa pelo gancho. */
+  function pedirComToken(url, controle) {
+    return fetchOriginal.call(raiz, url, {
+      method: "GET",
+      credentials: credenciaisDaFila,
+      cache: "no-store",
+      headers: cabecalhosDaFila || {},
+      signal: controle ? controle.signal : undefined,
+    });
+  }
+
+  /* Com responseType "json" o responseText LANCA em vez de devolver o
+   * texto, e o corpo ja vem como objeto em `response`. Ler so responseText
+   * fazia o sinal morrer em silencio num app que configure o XHR assim. */
+  function aoCarregarJson(xhr, fn) {
+    xhr.addEventListener("load", function () {
+      try {
+        if (xhr.status !== 200) return;
+        fn(xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText));
+      } catch (e) {
+        /* silencioso */
+      }
+    });
+  }
+
   function consultarFilaAgora() {
     if (timerConsulta) clearTimeout(timerConsulta); // pedida por um lembrete, fora do ritmo
     timerConsulta = null;
@@ -981,15 +1011,7 @@
     }
     function falhou() { terminar(ESPERA_APOS_ERRO_MS); }
     try {
-      /* fetchOriginal, nunca raiz.fetch: a nossa consulta nao passa pelo gancho */
-      fetchOriginal
-        .call(raiz, urlDaFila, {
-          method: "GET",
-          credentials: credenciaisDaFila,
-          cache: "no-store",
-          headers: cabecalhosDaFila || {},
-          signal: controle ? controle.signal : undefined,
-        })
+      pedirComToken(urlDaFila, controle)
         .then(function (resposta) {
           if (resposta.status === 401 || resposta.status === 403) {
             consultaSuspensa = true; // sem reagendar: a proxima busca da tela retoma
@@ -1008,6 +1030,76 @@
     }
   }
 
+  /* ------------------------------------------------------------------
+   * LEMBRETE DE CONSULTA AGENDADA (regras em src/agenda.js)
+   * ------------------------------------------------------------------
+   * Mesmo token e mesmo host da consulta da fila; um GET por minuto (a API
+   * aceita 600). O relogio e checado a cada 15 s porque aba de fundo tem
+   * timer atrasado pelo navegador — checar mais vezes reduz o atraso.
+   * ------------------------------------------------------------------ */
+  var INTERVALO_AGENDA_MS = 60000;
+  var VERIFICAR_AGENDA_MS = 15000;
+  var consultasDaAgenda = [];     // so horario/especialidade/chave, nunca paciente
+  var agendaPedidaEm = 0;
+  var lembretesFeitos = new Set();
+
+  var agendaEmAndamento = false;
+
+  /* chamado so com resposta da semana vigiada (o gancho filtra pela URL) */
+  function aoResponderAgenda(json) {
+    var lista = Agenda.consultasAgendadas(json);
+    if (!lista) return;
+    agendaPedidaEm = Date.now(); // a tela acabou de buscar: a nossa consulta espera mais 1 min
+    consultasDaAgenda = lista; // substitui: cancelada ou remarcada some daqui
+    var vigentes = new Set(lista.map(function (c) { return c.chave; }));
+    lembretesFeitos.forEach(function (k) { if (!vigentes.has(k)) lembretesFeitos.delete(k); });
+    verificarLembretes();
+  }
+
+  /* Mesmo pedido, prazo e suspensao por 401/403 da consulta da fila. */
+  function consultarAgenda() {
+    if (!urlDaFila || consultaSuspensa || agendaEmAndamento || typeof fetchOriginal !== "function") return;
+    agendaPedidaEm = Date.now();
+    var url;
+    try { url = new URL(Agenda.caminhoDaSemana(Date.now()), urlDaFila).href; } catch (e) { return; }
+    agendaEmAndamento = true;
+    var controle = typeof raiz.AbortController === "function" ? new raiz.AbortController() : null;
+    var prazo = controle ? setTimeout(function () { controle.abort(); }, PRAZO_DA_CONSULTA_MS) : null;
+    function fim() { agendaEmAndamento = false; if (prazo) clearTimeout(prazo); }
+    pedirComToken(url, controle)
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) { consultaSuspensa = true; refletirEstado(); }
+        return r.ok ? r.json() : null;
+      })
+      .then(function (json) { fim(); if (json) aoResponderAgenda(json); })
+      .catch(fim);
+  }
+
+  function verificarLembretes() {
+    var agora = Date.now();
+    if (agora - agendaPedidaEm >= INTERVALO_AGENDA_MS) consultarAgenda();
+    Agenda.lembretesDevidos(consultasDaAgenda, agora, lembretesFeitos).forEach(function (c) {
+      lembretesFeitos.add(c.chave);
+      avisarConsulta(Agenda.mensagem(c, agora));
+    });
+  }
+
+  /* Avisa nos tres modos: lembrete de agenda foi pedido pelo medico e e raro.
+   * Silencioso so tira o som. */
+  function avisarConsulta(m) {
+    if (config.intensidade !== "silencioso") tocarUmaVez(SONS[config.somCurto]);
+    mostrarCartao(m.titulo, [m.corpo]);
+    if (Atencao && Atencao.ondeEstaOMedico() === "fora") {
+      Atencao.notificar({
+        titulo: m.titulo,
+        corpo: m.corpo,
+        tag: "meeds-b-agenda",
+        exigeInteracao: true,
+        aoClicar: function () { Fila.clicarMenu("agenda"); },
+      });
+    }
+  }
+
   function instalarEscutaDeRede() {
     fetchOriginal = raiz.fetch;
     if (typeof fetchOriginal === "function") {
@@ -1017,6 +1109,11 @@
         var metodoDoPedido = (opcoes && opcoes.method) || (entrada && typeof entrada !== "string" && entrada.method);
         if (Fila.ehChamadaDeClaim(url, metodoDoPedido)) {
           promessa.then(function (resposta) { aoResponderClaim(url, resposta.status); }).catch(function () {});
+        }
+        if (Agenda.ehDaSemanaVigiada(url, Date.now())) {
+          promessa.then(function (r) {
+            if (r.ok) r.clone().json().then(aoResponderAgenda).catch(function () {});
+          }).catch(function () {});
         }
         if (Fila.ehChamadaDaFila(url)) {
           try {
@@ -1059,6 +1156,7 @@
         if (Fila.ehChamadaDeClaim(xhr.__meedsBUrl, xhr.__meedsBMetodo)) {
           xhr.addEventListener("load", function () { aoResponderClaim(xhr.__meedsBUrl, xhr.status); });
         }
+        if (Agenda.ehDaSemanaVigiada(xhr.__meedsBUrl, Date.now())) aoCarregarJson(xhr, aoResponderAgenda);
         if (Fila.ehChamadaDaFila(xhr.__meedsBUrl)) {
           try {
             anotarChamadaDaTela(xhr.__meedsBUrl, xhr.__meedsBCabecalhos || {},
@@ -1066,19 +1164,7 @@
           } catch (e) {
             /* silencioso: anotar e reforco, nunca pode quebrar a pagina */
           }
-          xhr.addEventListener("load", function () {
-            try {
-              if (xhr.status !== 200) return;
-              /* Com responseType "json" o responseText LANCA em vez de
-               * devolver o texto, e o corpo ja vem como objeto em
-               * `response`. Ler so responseText fazia este sinal morrer em
-               * silencio num app que configure o XHR assim. */
-              var corpo = xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText);
-              aoResponderFila(corpo, "tela");
-            } catch (e) {
-              /* silencioso */
-            }
-          });
+          aoCarregarJson(xhr, function (corpo) { aoResponderFila(corpo, "tela"); });
         }
         return enviarOriginal.apply(this, arguments);
       };
@@ -1258,7 +1344,7 @@
       /* Nunca recarrega a pagina: no meio de um atendimento isso perderia o
        * que o medico digitou. Sem o menu, a barra so some. */
       esconderBarraDaFila();
-      Fila.clicarMenuProntoAtendimento();
+      Fila.clicarMenu("pronto atendimento");
     });
     elPainel = shadow.getElementById("mb-painel");
     desenharCabecalho();
@@ -1582,6 +1668,7 @@
       document.addEventListener("click", aoClicarNaPagina, true);
       pararToast = Fila.observarToast(function () { sinalizarChegada("toast-do-app"); });
       timers.push(setInterval(lerContadorEReagir, INTERVALO_DOM_MS));
+      timers.push(setInterval(verificarLembretes, VERIFICAR_AGENDA_MS));
       lerContadorEReagir();
       if (Atencao) {
         Atencao.manterTelaAcesa(true);
