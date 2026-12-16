@@ -890,10 +890,9 @@
  * em memoria e morrem com a aba; nenhum nome, CPF ou queixa e guardado,
  * registrado, exibido ou enviado. O aviso fala em quantidade e tempo,
  * nunca em gente — com uma unica excecao, deliberada: o modo Discreto
- * mostra a CIDADE do selo do paciente recem-chegado (ver
- * lerOrigemDoUltimoPaciente, mais abaixo), a mesma informacao e pela
- * mesma razao que o Assistente Meeds ja mostra la — sustenta uma decisao
- * real do medico (qual REMUME vale). O NOME continua fora.
+ * mostra a ORGANIZACAO (tenantId da fila, ex. "esaude") de quem acabou
+ * de chegar — ver chegadasDaFila. Vem da API, nunca do texto da tela,
+ * entao nao ha como um nome virar "cidade". O NOME continua fora.
  *
  * "NAO LIDO" SERIA PROMETER DEMAIS, e a revisao de 14/10 apontou isso:
  * varrer a tela atras de um rotulo ("Aguardando", "Novo") passa pelo
@@ -970,75 +969,6 @@
       if (/^\d{1,3}$/.test(t)) return parseInt(t, 10);
     }
     return null;
-  }
-
-  /* ------------------------------------------------------------------
-   * SINAL D — a cidade de quem acabou de chegar (so para o modo Discreto)
-   * ------------------------------------------------------------------
-   * O Assistente Meeds (sodelfino/meeds-suite) ja passou por essa decisao:
-   * ate a v2.33.1 ele lia o NOME do paciente e nunca chegou a mostra-lo; a
-   * leitura foi removida porque dado que ninguem exibe ainda assim custa
-   * (fica em memoria, aparece em depurador, em print de tela). O que
-   * sustenta uma decisao real do medico ali e a cidade contratante — e e
-   * so isso que o cartao do Discreto mostra la.
-   *
-   * Aqui a mesma regra, reforcada NA FORMA da leitura e, desde a revisao
-   * de 14/10, na AMBIGUIDADE. O padrao exige uma palavra so, TODA
-   * MINUSCULA (como a cidade aparece no selo, ex. "macae"): isso rejeita
-   * o nome em Title Case e o de varias palavras — mas NAO rejeita um nome
-   * de uma palavra so digitado em minusculas, nem um chip de prioridade
-   * ("normal"). O padrao sozinho nao garante nada; o que garante e a
-   * leitura FALHAR FECHADA:
-   *   - mais de um candidato na mesma linha  -> null (nome ou chip + selo);
-   *   - varias linhas "Novo" com cidades diferentes -> null (nao ha como
-   *     saber qual e a mais recente pela tela);
-   *   - nenhum candidato -> null.
-   * O cartao, sem cidade, mostra so a contagem — nunca inventa.
-   *
-   * RISCO QUE SOBRA, dito sem rodeio: uma linha com UM unico candidato
-   * minusculo que seja um nome (e nenhum selo) ainda seria lida como
-   * cidade. Fechar isso de vez exige uma lista fechada de cidades ou o
-   * tenantId do payload, que so chega na navegacao — e uma decisao de
-   * produto, nao de leitura.
-   * ------------------------------------------------------------------ */
-  var PADRAO_SELO_CIDADE = /^\p{Ll}[\p{Ll}-]{1,29}$/u;
-
-  function lerOrigemDoUltimoPaciente() {
-    if (!doc) return null;
-    var cidades = [];
-    var folhas = doc.querySelectorAll("div, span, p, li, td");
-    for (var i = 0; i < folhas.length; i++) {
-      var el = folhas[i];
-      if (el.children.length) continue;
-      if (normalizar(el.textContent) !== "novo") continue; // selo do paciente recem-chegado
-
-      var linha = el;
-      for (var salto = 0; salto < 5 && linha; salto++) {
-        linha = linha.parentElement;
-        if (!linha) break;
-        var candidatos = selosDeCidade(linha);
-        if (!candidatos.length) continue;
-        if (candidatos.length > 1) return null; // ambiguo na propria linha
-        cidades.push(candidatos[0]);
-        break;
-      }
-    }
-    if (!cidades.length) return null;
-    for (var k = 1; k < cidades.length; k++) {
-      if (cidades[k] !== cidades[0]) return null; // linhas diferentes: nao adivinha
-    }
-    return cidades[0];
-  }
-
-  function selosDeCidade(caixa) {
-    var achados = [];
-    var filhos = caixa.querySelectorAll("div, span, p");
-    for (var i = 0; i < filhos.length; i++) {
-      if (filhos[i].children.length) continue;
-      var t = (filhos[i].textContent || "").trim();
-      if (PADRAO_SELO_CIDADE.test(t)) achados.push(t);
-    }
-    return achados;
   }
 
   /* ------------------------------------------------------------------
@@ -1217,7 +1147,8 @@
   /* Chegada de cada consulta, so no formato observado (lista de
    * { queue, items }); qualquer outro devolve []. waitingSince (ISO do
    * servidor, campo do item da fila) e a chegada; checkedInAt fica de
-   * reserva; nenhum valido -> chegadaMs null. */
+   * reserva; nenhum valido -> chegadaMs null. tenant = tenantId do item
+ * (a organizacao, ex. "callmedusa"), ou null. */
   function chegadasDaFila(json) {
     var saida = [];
     if (!Array.isArray(json)) return saida;
@@ -1229,23 +1160,8 @@
         if (chave === null) continue;
         var ms = Date.parse(f.items[j].waitingSince);
         if (isNaN(ms)) ms = Date.parse(f.items[j].checkedInAt);
-        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms });
-      }
-    }
-    return saida;
-  }
-
-  /* Organizacao de cada consulta (tenantId do item, ex. "callmedusa",
-   * "esaude"), so no formato observado; id -> tenantId. */
-  function tenantsDaFila(json) {
-    var saida = {};
-    if (!Array.isArray(json)) return saida;
-    for (var i = 0; i < json.length; i++) {
-      var f = json[i];
-      if (!f || typeof f !== "object" || !f.queue || !Array.isArray(f.items)) continue;
-      for (var j = 0; j < f.items.length; j++) {
-        var chave = chaveDoItem(f.items[j]);
-        if (chave !== null && typeof f.items[j].tenantId === "string") saida[chave] = f.items[j].tenantId;
+        var tenant = f.items[j].tenantId;
+        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms, tenant: typeof tenant === "string" ? tenant : null });
       }
     }
     return saida;
@@ -1253,9 +1169,7 @@
 
   raiz.MeedsBFila = {
     chegadasDaFila: chegadasDaFila,
-    tenantsDaFila: tenantsDaFila,
     lerContadorAguardando: lerContadorAguardando,
-    lerOrigemDoUltimoPaciente: lerOrigemDoUltimoPaciente,
     observarToast: observarToast,
     ehChamadaDaFila: ehChamadaDaFila,
     ehChamadaDeClaim: ehChamadaDeClaim,
@@ -1984,11 +1898,10 @@
  * chegar no canal onde o medico esta. Ver o README.
  *
  * PRIVACIDADE: o aviso fala em quantidade e tempo. A unica excecao e o
- * modo Discreto, que mostra a CIDADE (nunca o nome) de quem acabou de
- * chegar — ver a nota em src/fila.js, lerOrigemDoUltimoPaciente(). Em
- * disco vao so as preferencias do medico (ligado, som, volume); a cidade
- * lida para o cartao vive so na variavel `ultimaOrigem`, em memoria, e
- * morre com a aba.
+ * modo Discreto, que mostra a ORGANIZACAO (tenantId da fila, nunca o
+ * nome) de quem acabou de chegar. Em disco vao so as preferencias do
+ * medico (ligado, som, volume); a organizacao vive so na variavel
+ * `ultimaOrigem`, em memoria, e morre com a aba.
  * ------------------------------------------------------------------ */
 (function (raiz) {
   "use strict";
@@ -2034,13 +1947,12 @@
    * nos tres: ela e sobre ONDE avisar, nao sobre o quanto incomodar.
    *
    * PARIDADE COM O ASSISTENTE MEEDS (sodelfino/meeds-suite)
-   * La o Discreto mostra um cartao no canto com a cidade de quem chegou, o
+   * La o Discreto mostra um cartao no canto com a origem de quem chegou, o
    * som curto toca DUAS vezes (uma vez so passa despercebida num plantao
    * barulhento) e volta a cada 1 min enquanto o paciente continuar
    * esperando. Isto aqui e a mesma experiencia, com a mesma cautela: o
-   * cartao mostra so a CIDADE (o selo minusculo do paciente), nunca o
-   * nome — ver lerOrigemDoUltimoPaciente() em src/fila.js e a nota de
-   * Privacidade la em cima.
+   * cartao mostra so a ORGANIZACAO (tenantId da fila), nunca o nome — ver
+   * a nota de Privacidade la em cima.
    * ------------------------------------------------------------------ */
   var INTENSIDADES = {
     silencioso: {
@@ -2052,7 +1964,7 @@
     discreto: {
       rotulo: "Discreto",
       icone: "🔉",
-      resumo: "Um cartão no canto com a cidade de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
+      resumo: "Um cartão no canto com a organização de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
       som: "curto", banner: false, cartao: true,
     },
     completo: {
@@ -2148,7 +2060,7 @@
   var ultimaLeituraRedeEm = 0;    // quando a rede (tela ou consulta) trouxe uma contagem
   var ultimoDisparo = 0;
   var chegadaEm = null;           // quando o alarme comecou a tocar
-  var ultimaOrigem = null;        // cidade do ultimo paciente, so para o cartao Discreto
+  var ultimaOrigem = null;        // organizacao (tenantId) de quem chegou, so para o cartao Discreto
 
   /* O que o alarme SABE sobre a fila, e quando soube. O numero sozinho
    * nao basta: o contador "Aguardando" so existe na tela do Pronto
@@ -2325,11 +2237,11 @@
     chegadaConfirmadaPeloDom = origem === "contador-dom" || (fresco !== null && fresco > 0);
     if (origem !== "rede-queues-mine") chegadasSemRede++;
     console.debug("[Meeds B] chegada detectada por", origem);
-    /* A cidade e lida NA HORA da chegada: e o unico momento em que se sabe
-     * qual selo pertence a quem acabou de entrar. Um repique 1 min depois
-     * so reusa este valor — nao le a tela de novo (ver agendarRepiqueDe-
-     * EsperaDiscreto). Se nao achar, o cartao mostra so a contagem. */
-    ultimaOrigem = Fila.lerOrigemDoUltimoPaciente();
+    /* A organizacao de quem chegou so vem da rede (aoResponderFila ja a
+     * anotou). Chegada vista pelo toast ou pelo contador ainda nao tem
+     * quem: o cartao mostra so a contagem, em vez da de um paciente velho.
+     * O repique de 1 min reusa o valor (a rede ja tera trazido). */
+    if (origem !== "rede-queues-mine") ultimaOrigem = null;
     /* A contagem usada no texto e a leitura FRESCA do cartao (feita acima),
      * nao a do ultimo poll: quando quem disparou e o toast ou a rede, o
      * proximo poll do DOM (a cada 4 s) ainda nao rodou. Mesma ideia do
@@ -2701,7 +2613,7 @@
   /* ------------------------------------------------------------------
    * O CARTAO DISCRETO
    * ------------------------------------------------------------------
-   * Aparece no canto de baixo pra cima, diz a cidade e o motivo, e sai
+   * Aparece no canto de baixo pra cima, diz a organizacao e o motivo, e sai
    * sozinho. Nao bloqueia nada e nao repete som — e o meio-termo que
    * faltava entre "sirene" e "nao fico sabendo". Mesma experiencia do
    * Assistente Meeds (ver a nota de paridade la em cima).
@@ -2884,19 +2796,31 @@
     if (total !== null) {
       var agoraMs = Date.now();
       var vistoAgora = {};
+      var tenantAgora = {};
       Fila.chegadasDaFila(json).forEach(function (c) {
         vistoAgora[c.id] = vistoDesde[c.id] || (c.chegadaMs !== null ? c.chegadaMs : agoraMs);
+        if (c.tenant) tenantAgora[c.id] = c.tenant;
       });
       vistoDesde = vistoAgora;
-      tenantPorId = Fila.tenantsDaFila(json);
+      tenantPorId = tenantAgora;
     }
 
     var tinhaBase = idsVistos !== null;
     var atual = {};
     var novos = 0;
+    var tenantsDosNovos = {};
     for (var i = 0; i < ids.length; i++) {
       atual[ids[i]] = true;
-      if (tinhaBase && !idsVistos[ids[i]]) novos++;
+      if (tinhaBase && !idsVistos[ids[i]]) {
+        novos++;
+        tenantsDosNovos[tenantPorId[ids[i]] || ""] = true;
+      }
+    }
+    /* chegou gente: o cartao diz a organizacao so se todos os novos sao da
+     * mesma (e ela e conhecida); senao, so a contagem — nunca adivinha */
+    if (novos > 0) {
+      var unicos = Object.keys(tenantsDosNovos);
+      ultimaOrigem = unicos.length === 1 && unicos[0] ? unicos[0] : null;
     }
     var saiuAlguem = false;
     if (tinhaBase) for (var k in idsVistos) if (!atual[k]) saiuAlguem = true;

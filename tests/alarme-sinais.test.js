@@ -127,44 +127,50 @@ cenario("o toast real (frase + nome + fila) toca", () => {
   ok("tocou", A.sons.length === 2, String(A.sons.length));
 });
 
-/* ---------------- a cidade do cartao ---------------- */
+/* ---------------- a organizacao do cartao (tenantId da rede) ---------------- */
 
-cenario("cidade: um selo limpo aparece", () => {
+/* base com "a" na fila; depois chegam os itens dados (pela rede) */
+function chegaPelaRede(itens) {
   const A = ligar({ intensidade: "discreto" });
-  A.mostrarTela(telaComLinhas(1, [linha("Fulano de Tal", ["macae"])]));
-  A.toast();
-  ok("mostra macae", A.cartao().linhas.indexOf("macae") !== -1, JSON.stringify(A.cartao().linhas));
+  A.appBuscaFila(filaReal([{ c: "a", t: "esaude" }]));
+  A.appBuscaFila(filaReal([{ c: "a", t: "esaude" }].concat(itens)));
+  return A;
+}
+
+cenario("organizacao: o tenantId de quem chegou aparece", () => {
+  const A = chegaPelaRede([{ c: "b", t: "callmedusa" }]);
+  const l = A.cartao().linhas;
+  ok("mostra callmedusa", l.indexOf("callmedusa") !== -1, JSON.stringify(l));
+  ok("nao mostra a de quem ja estava", l.indexOf("esaude") === -1, JSON.stringify(l));
 });
 
-cenario("I5: nome em minusculas de uma palavra so, ao lado do selo, NAO vira cidade", () => {
+cenario("dois novos de organizacoes diferentes: nao adivinha", () => {
+  const l = chegaPelaRede([{ c: "b", t: "avap" }, { c: "c", t: "aive" }]).cartao().linhas;
+  ok("nenhuma", l.indexOf("avap") === -1 && l.indexOf("aive") === -1, JSON.stringify(l));
+});
+
+cenario("dois novos da MESMA organizacao: mostra", () => {
+  const l = chegaPelaRede([{ c: "b", t: "avap" }, { c: "c", t: "avap" }]).cartao().linhas;
+  ok("mostra avap", l.indexOf("avap") !== -1, JSON.stringify(l));
+});
+
+cenario("I5: texto da tela nunca vira origem (nome minusculo ao lado do selo)", () => {
   const A = ligar({ intensidade: "discreto" });
   A.mostrarTela(telaComLinhas(1, [linha("maria", ["macae"])]));
   A.toast();
   const l = A.cartao().linhas;
   ok("o nome nao aparece", l.indexOf("maria") === -1, JSON.stringify(l));
+  ok("o selo da tela tambem nao", l.indexOf("macae") === -1, JSON.stringify(l));
 });
 
-cenario("I5b: chip de prioridade antes do selo e ambiguo — nao adivinha", () => {
-  const A = ligar({ intensidade: "discreto" });
-  A.mostrarTela(telaComLinhas(1, [linha("Fulano de Tal", ["normal", "macae"])]));
+cenario("chegada pelo toast nao repete a organizacao de um paciente anterior", () => {
+  const A = chegaPelaRede([{ c: "b", t: "callmedusa" }]);
+  A.avancar(15 * SEG);
+  A.stub("mb-cartao-corpo").children.length = 0; // o stub nao limpa filhos no innerHTML = ""
   A.toast();
   const l = A.cartao().linhas;
-  ok("nao mostra 'normal' como se fosse cidade", l.indexOf("normal") === -1, JSON.stringify(l));
-});
-
-cenario("I5c: duas linhas 'Novo' de cidades diferentes — nao adivinha a mais recente", () => {
-  const A = ligar({ intensidade: "discreto" });
-  A.mostrarTela(telaComLinhas(2, [linha("Ana Souza", ["campos"]), linha("Beto Lima", ["macae"])]));
-  A.toast();
-  const l = A.cartao().linhas;
-  ok("nao escolhe nenhuma", l.indexOf("campos") === -1 && l.indexOf("macae") === -1, JSON.stringify(l));
-});
-
-cenario("duas linhas 'Novo' da MESMA cidade: nao ha duvida, mostra", () => {
-  const A = ligar({ intensidade: "discreto" });
-  A.mostrarTela(telaComLinhas(2, [linha("Ana Souza", ["macae"]), linha("Beto Lima", ["macae"])]));
-  A.toast();
-  ok("mostra macae", A.cartao().linhas.indexOf("macae") !== -1, JSON.stringify(A.cartao().linhas));
+  ok("cartao novo apareceu", l.length > 0, JSON.stringify(l));
+  ok("callmedusa nao reaparece", l.indexOf("callmedusa") === -1, JSON.stringify(l));
 });
 
 /* ---------------- privacidade (norma 2) ---------------- */

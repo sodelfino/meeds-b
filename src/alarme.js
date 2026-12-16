@@ -21,11 +21,10 @@
  * chegar no canal onde o medico esta. Ver o README.
  *
  * PRIVACIDADE: o aviso fala em quantidade e tempo. A unica excecao e o
- * modo Discreto, que mostra a CIDADE (nunca o nome) de quem acabou de
- * chegar — ver a nota em src/fila.js, lerOrigemDoUltimoPaciente(). Em
- * disco vao so as preferencias do medico (ligado, som, volume); a cidade
- * lida para o cartao vive so na variavel `ultimaOrigem`, em memoria, e
- * morre com a aba.
+ * modo Discreto, que mostra a ORGANIZACAO (tenantId da fila, nunca o
+ * nome) de quem acabou de chegar. Em disco vao so as preferencias do
+ * medico (ligado, som, volume); a organizacao vive so na variavel
+ * `ultimaOrigem`, em memoria, e morre com a aba.
  * ------------------------------------------------------------------ */
 (function (raiz) {
   "use strict";
@@ -71,13 +70,12 @@
    * nos tres: ela e sobre ONDE avisar, nao sobre o quanto incomodar.
    *
    * PARIDADE COM O ASSISTENTE MEEDS (sodelfino/meeds-suite)
-   * La o Discreto mostra um cartao no canto com a cidade de quem chegou, o
+   * La o Discreto mostra um cartao no canto com a origem de quem chegou, o
    * som curto toca DUAS vezes (uma vez so passa despercebida num plantao
    * barulhento) e volta a cada 1 min enquanto o paciente continuar
    * esperando. Isto aqui e a mesma experiencia, com a mesma cautela: o
-   * cartao mostra so a CIDADE (o selo minusculo do paciente), nunca o
-   * nome — ver lerOrigemDoUltimoPaciente() em src/fila.js e a nota de
-   * Privacidade la em cima.
+   * cartao mostra so a ORGANIZACAO (tenantId da fila), nunca o nome — ver
+   * a nota de Privacidade la em cima.
    * ------------------------------------------------------------------ */
   var INTENSIDADES = {
     silencioso: {
@@ -89,7 +87,7 @@
     discreto: {
       rotulo: "Discreto",
       icone: "🔉",
-      resumo: "Um cartão no canto com a cidade de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
+      resumo: "Um cartão no canto com a organização de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
       som: "curto", banner: false, cartao: true,
     },
     completo: {
@@ -185,7 +183,7 @@
   var ultimaLeituraRedeEm = 0;    // quando a rede (tela ou consulta) trouxe uma contagem
   var ultimoDisparo = 0;
   var chegadaEm = null;           // quando o alarme comecou a tocar
-  var ultimaOrigem = null;        // cidade do ultimo paciente, so para o cartao Discreto
+  var ultimaOrigem = null;        // organizacao (tenantId) de quem chegou, so para o cartao Discreto
 
   /* O que o alarme SABE sobre a fila, e quando soube. O numero sozinho
    * nao basta: o contador "Aguardando" so existe na tela do Pronto
@@ -362,11 +360,11 @@
     chegadaConfirmadaPeloDom = origem === "contador-dom" || (fresco !== null && fresco > 0);
     if (origem !== "rede-queues-mine") chegadasSemRede++;
     console.debug("[Meeds B] chegada detectada por", origem);
-    /* A cidade e lida NA HORA da chegada: e o unico momento em que se sabe
-     * qual selo pertence a quem acabou de entrar. Um repique 1 min depois
-     * so reusa este valor — nao le a tela de novo (ver agendarRepiqueDe-
-     * EsperaDiscreto). Se nao achar, o cartao mostra so a contagem. */
-    ultimaOrigem = Fila.lerOrigemDoUltimoPaciente();
+    /* A organizacao de quem chegou so vem da rede (aoResponderFila ja a
+     * anotou). Chegada vista pelo toast ou pelo contador ainda nao tem
+     * quem: o cartao mostra so a contagem, em vez da de um paciente velho.
+     * O repique de 1 min reusa o valor (a rede ja tera trazido). */
+    if (origem !== "rede-queues-mine") ultimaOrigem = null;
     /* A contagem usada no texto e a leitura FRESCA do cartao (feita acima),
      * nao a do ultimo poll: quando quem disparou e o toast ou a rede, o
      * proximo poll do DOM (a cada 4 s) ainda nao rodou. Mesma ideia do
@@ -738,7 +736,7 @@
   /* ------------------------------------------------------------------
    * O CARTAO DISCRETO
    * ------------------------------------------------------------------
-   * Aparece no canto de baixo pra cima, diz a cidade e o motivo, e sai
+   * Aparece no canto de baixo pra cima, diz a organizacao e o motivo, e sai
    * sozinho. Nao bloqueia nada e nao repete som — e o meio-termo que
    * faltava entre "sirene" e "nao fico sabendo". Mesma experiencia do
    * Assistente Meeds (ver a nota de paridade la em cima).
@@ -921,19 +919,31 @@
     if (total !== null) {
       var agoraMs = Date.now();
       var vistoAgora = {};
+      var tenantAgora = {};
       Fila.chegadasDaFila(json).forEach(function (c) {
         vistoAgora[c.id] = vistoDesde[c.id] || (c.chegadaMs !== null ? c.chegadaMs : agoraMs);
+        if (c.tenant) tenantAgora[c.id] = c.tenant;
       });
       vistoDesde = vistoAgora;
-      tenantPorId = Fila.tenantsDaFila(json);
+      tenantPorId = tenantAgora;
     }
 
     var tinhaBase = idsVistos !== null;
     var atual = {};
     var novos = 0;
+    var tenantsDosNovos = {};
     for (var i = 0; i < ids.length; i++) {
       atual[ids[i]] = true;
-      if (tinhaBase && !idsVistos[ids[i]]) novos++;
+      if (tinhaBase && !idsVistos[ids[i]]) {
+        novos++;
+        tenantsDosNovos[tenantPorId[ids[i]] || ""] = true;
+      }
+    }
+    /* chegou gente: o cartao diz a organizacao so se todos os novos sao da
+     * mesma (e ela e conhecida); senao, so a contagem — nunca adivinha */
+    if (novos > 0) {
+      var unicos = Object.keys(tenantsDosNovos);
+      ultimaOrigem = unicos.length === 1 && unicos[0] ? unicos[0] : null;
     }
     var saiuAlguem = false;
     if (tinhaBase) for (var k in idsVistos) if (!atual[k]) saiuAlguem = true;

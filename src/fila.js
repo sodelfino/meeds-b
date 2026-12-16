@@ -40,10 +40,9 @@
  * em memoria e morrem com a aba; nenhum nome, CPF ou queixa e guardado,
  * registrado, exibido ou enviado. O aviso fala em quantidade e tempo,
  * nunca em gente — com uma unica excecao, deliberada: o modo Discreto
- * mostra a CIDADE do selo do paciente recem-chegado (ver
- * lerOrigemDoUltimoPaciente, mais abaixo), a mesma informacao e pela
- * mesma razao que o Assistente Meeds ja mostra la — sustenta uma decisao
- * real do medico (qual REMUME vale). O NOME continua fora.
+ * mostra a ORGANIZACAO (tenantId da fila, ex. "esaude") de quem acabou
+ * de chegar — ver chegadasDaFila. Vem da API, nunca do texto da tela,
+ * entao nao ha como um nome virar "cidade". O NOME continua fora.
  *
  * "NAO LIDO" SERIA PROMETER DEMAIS, e a revisao de 14/10 apontou isso:
  * varrer a tela atras de um rotulo ("Aguardando", "Novo") passa pelo
@@ -120,75 +119,6 @@
       if (/^\d{1,3}$/.test(t)) return parseInt(t, 10);
     }
     return null;
-  }
-
-  /* ------------------------------------------------------------------
-   * SINAL D — a cidade de quem acabou de chegar (so para o modo Discreto)
-   * ------------------------------------------------------------------
-   * O Assistente Meeds (sodelfino/meeds-suite) ja passou por essa decisao:
-   * ate a v2.33.1 ele lia o NOME do paciente e nunca chegou a mostra-lo; a
-   * leitura foi removida porque dado que ninguem exibe ainda assim custa
-   * (fica em memoria, aparece em depurador, em print de tela). O que
-   * sustenta uma decisao real do medico ali e a cidade contratante — e e
-   * so isso que o cartao do Discreto mostra la.
-   *
-   * Aqui a mesma regra, reforcada NA FORMA da leitura e, desde a revisao
-   * de 14/10, na AMBIGUIDADE. O padrao exige uma palavra so, TODA
-   * MINUSCULA (como a cidade aparece no selo, ex. "macae"): isso rejeita
-   * o nome em Title Case e o de varias palavras — mas NAO rejeita um nome
-   * de uma palavra so digitado em minusculas, nem um chip de prioridade
-   * ("normal"). O padrao sozinho nao garante nada; o que garante e a
-   * leitura FALHAR FECHADA:
-   *   - mais de um candidato na mesma linha  -> null (nome ou chip + selo);
-   *   - varias linhas "Novo" com cidades diferentes -> null (nao ha como
-   *     saber qual e a mais recente pela tela);
-   *   - nenhum candidato -> null.
-   * O cartao, sem cidade, mostra so a contagem — nunca inventa.
-   *
-   * RISCO QUE SOBRA, dito sem rodeio: uma linha com UM unico candidato
-   * minusculo que seja um nome (e nenhum selo) ainda seria lida como
-   * cidade. Fechar isso de vez exige uma lista fechada de cidades ou o
-   * tenantId do payload, que so chega na navegacao — e uma decisao de
-   * produto, nao de leitura.
-   * ------------------------------------------------------------------ */
-  var PADRAO_SELO_CIDADE = /^\p{Ll}[\p{Ll}-]{1,29}$/u;
-
-  function lerOrigemDoUltimoPaciente() {
-    if (!doc) return null;
-    var cidades = [];
-    var folhas = doc.querySelectorAll("div, span, p, li, td");
-    for (var i = 0; i < folhas.length; i++) {
-      var el = folhas[i];
-      if (el.children.length) continue;
-      if (normalizar(el.textContent) !== "novo") continue; // selo do paciente recem-chegado
-
-      var linha = el;
-      for (var salto = 0; salto < 5 && linha; salto++) {
-        linha = linha.parentElement;
-        if (!linha) break;
-        var candidatos = selosDeCidade(linha);
-        if (!candidatos.length) continue;
-        if (candidatos.length > 1) return null; // ambiguo na propria linha
-        cidades.push(candidatos[0]);
-        break;
-      }
-    }
-    if (!cidades.length) return null;
-    for (var k = 1; k < cidades.length; k++) {
-      if (cidades[k] !== cidades[0]) return null; // linhas diferentes: nao adivinha
-    }
-    return cidades[0];
-  }
-
-  function selosDeCidade(caixa) {
-    var achados = [];
-    var filhos = caixa.querySelectorAll("div, span, p");
-    for (var i = 0; i < filhos.length; i++) {
-      if (filhos[i].children.length) continue;
-      var t = (filhos[i].textContent || "").trim();
-      if (PADRAO_SELO_CIDADE.test(t)) achados.push(t);
-    }
-    return achados;
   }
 
   /* ------------------------------------------------------------------
@@ -367,7 +297,8 @@
   /* Chegada de cada consulta, so no formato observado (lista de
    * { queue, items }); qualquer outro devolve []. waitingSince (ISO do
    * servidor, campo do item da fila) e a chegada; checkedInAt fica de
-   * reserva; nenhum valido -> chegadaMs null. */
+   * reserva; nenhum valido -> chegadaMs null. tenant = tenantId do item
+ * (a organizacao, ex. "callmedusa"), ou null. */
   function chegadasDaFila(json) {
     var saida = [];
     if (!Array.isArray(json)) return saida;
@@ -379,23 +310,8 @@
         if (chave === null) continue;
         var ms = Date.parse(f.items[j].waitingSince);
         if (isNaN(ms)) ms = Date.parse(f.items[j].checkedInAt);
-        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms });
-      }
-    }
-    return saida;
-  }
-
-  /* Organizacao de cada consulta (tenantId do item, ex. "callmedusa",
-   * "esaude"), so no formato observado; id -> tenantId. */
-  function tenantsDaFila(json) {
-    var saida = {};
-    if (!Array.isArray(json)) return saida;
-    for (var i = 0; i < json.length; i++) {
-      var f = json[i];
-      if (!f || typeof f !== "object" || !f.queue || !Array.isArray(f.items)) continue;
-      for (var j = 0; j < f.items.length; j++) {
-        var chave = chaveDoItem(f.items[j]);
-        if (chave !== null && typeof f.items[j].tenantId === "string") saida[chave] = f.items[j].tenantId;
+        var tenant = f.items[j].tenantId;
+        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms, tenant: typeof tenant === "string" ? tenant : null });
       }
     }
     return saida;
@@ -403,9 +319,7 @@
 
   raiz.MeedsBFila = {
     chegadasDaFila: chegadasDaFila,
-    tenantsDaFila: tenantsDaFila,
     lerContadorAguardando: lerContadorAguardando,
-    lerOrigemDoUltimoPaciente: lerOrigemDoUltimoPaciente,
     observarToast: observarToast,
     ehChamadaDaFila: ehChamadaDaFila,
     ehChamadaDeClaim: ehChamadaDeClaim,
