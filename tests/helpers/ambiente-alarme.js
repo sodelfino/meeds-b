@@ -32,7 +32,7 @@ const path = require("path");
 const vm = require("vm");
 
 const RAIZ = path.join(__dirname, "..", "..");
-const FONTES = ["src/atencao.js", "src/som.js", "src/fila.js", "src/atualizacao.js", "src/visual.js", "src/convite.js", "src/agenda.js", "src/alarme.js"];
+const FONTES = ["src/atencao.js", "src/som.js", "src/fila.js", "src/atualizacao.js", "src/visual.js", "src/convite.js", "src/orientacoes.js", "src/agenda.js", "src/alarme.js"];
 
 /* ---------- a tela do Meeds Doctor ---------- */
 
@@ -89,7 +89,7 @@ function filaReal(itens) {
     { queue: { id: "q-teste", careLine: "medica", label: "Teste", specialty: "GENERALISTA", isAvailable: true },
       status: "ok",
       items: lista.map((i) => {
-        const item = { priority: "normal", tenantId: "macae",
+        const item = { priority: "normal", tenantId: i.t || "macae",
                        patient: { name: "NOME QUE NUNCA PODE VAZAR", locality: {} } };
         if (i.c) item.consultationId = i.c;
         if (i.p) item.patient.id = i.p;

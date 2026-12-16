@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Meeds B — Alarme de fila para iPad - por Marcelo
 // @namespace    novetech-meeds-b-safari
-// @version      1.8.1
+// @version      1.9.0
 // @description  Avisa quando entra paciente na fila do Pronto Atendimento do Meeds Doctor e 5 minutos antes de cada consulta agendada, mesmo com a aba de fundo ou o navegador minimizado. O nome e o CPF do paciente nunca aparecem nos avisos.
 // @author       Marcelo
 // @match        https://doctor.calltechsaude.com.br/*
@@ -890,10 +890,9 @@
  * em memoria e morrem com a aba; nenhum nome, CPF ou queixa e guardado,
  * registrado, exibido ou enviado. O aviso fala em quantidade e tempo,
  * nunca em gente — com uma unica excecao, deliberada: o modo Discreto
- * mostra a CIDADE do selo do paciente recem-chegado (ver
- * lerOrigemDoUltimoPaciente, mais abaixo), a mesma informacao e pela
- * mesma razao que o Assistente Meeds ja mostra la — sustenta uma decisao
- * real do medico (qual REMUME vale). O NOME continua fora.
+ * mostra a ORGANIZACAO (tenantId da fila, ex. "esaude") de quem acabou
+ * de chegar — ver chegadasDaFila. Vem da API, nunca do texto da tela,
+ * entao nao ha como um nome virar "cidade". O NOME continua fora.
  *
  * "NAO LIDO" SERIA PROMETER DEMAIS, e a revisao de 14/10 apontou isso:
  * varrer a tela atras de um rotulo ("Aguardando", "Novo") passa pelo
@@ -970,75 +969,6 @@
       if (/^\d{1,3}$/.test(t)) return parseInt(t, 10);
     }
     return null;
-  }
-
-  /* ------------------------------------------------------------------
-   * SINAL D — a cidade de quem acabou de chegar (so para o modo Discreto)
-   * ------------------------------------------------------------------
-   * O Assistente Meeds (sodelfino/meeds-suite) ja passou por essa decisao:
-   * ate a v2.33.1 ele lia o NOME do paciente e nunca chegou a mostra-lo; a
-   * leitura foi removida porque dado que ninguem exibe ainda assim custa
-   * (fica em memoria, aparece em depurador, em print de tela). O que
-   * sustenta uma decisao real do medico ali e a cidade contratante — e e
-   * so isso que o cartao do Discreto mostra la.
-   *
-   * Aqui a mesma regra, reforcada NA FORMA da leitura e, desde a revisao
-   * de 14/10, na AMBIGUIDADE. O padrao exige uma palavra so, TODA
-   * MINUSCULA (como a cidade aparece no selo, ex. "macae"): isso rejeita
-   * o nome em Title Case e o de varias palavras — mas NAO rejeita um nome
-   * de uma palavra so digitado em minusculas, nem um chip de prioridade
-   * ("normal"). O padrao sozinho nao garante nada; o que garante e a
-   * leitura FALHAR FECHADA:
-   *   - mais de um candidato na mesma linha  -> null (nome ou chip + selo);
-   *   - varias linhas "Novo" com cidades diferentes -> null (nao ha como
-   *     saber qual e a mais recente pela tela);
-   *   - nenhum candidato -> null.
-   * O cartao, sem cidade, mostra so a contagem — nunca inventa.
-   *
-   * RISCO QUE SOBRA, dito sem rodeio: uma linha com UM unico candidato
-   * minusculo que seja um nome (e nenhum selo) ainda seria lida como
-   * cidade. Fechar isso de vez exige uma lista fechada de cidades ou o
-   * tenantId do payload, que so chega na navegacao — e uma decisao de
-   * produto, nao de leitura.
-   * ------------------------------------------------------------------ */
-  var PADRAO_SELO_CIDADE = /^\p{Ll}[\p{Ll}-]{1,29}$/u;
-
-  function lerOrigemDoUltimoPaciente() {
-    if (!doc) return null;
-    var cidades = [];
-    var folhas = doc.querySelectorAll("div, span, p, li, td");
-    for (var i = 0; i < folhas.length; i++) {
-      var el = folhas[i];
-      if (el.children.length) continue;
-      if (normalizar(el.textContent) !== "novo") continue; // selo do paciente recem-chegado
-
-      var linha = el;
-      for (var salto = 0; salto < 5 && linha; salto++) {
-        linha = linha.parentElement;
-        if (!linha) break;
-        var candidatos = selosDeCidade(linha);
-        if (!candidatos.length) continue;
-        if (candidatos.length > 1) return null; // ambiguo na propria linha
-        cidades.push(candidatos[0]);
-        break;
-      }
-    }
-    if (!cidades.length) return null;
-    for (var k = 1; k < cidades.length; k++) {
-      if (cidades[k] !== cidades[0]) return null; // linhas diferentes: nao adivinha
-    }
-    return cidades[0];
-  }
-
-  function selosDeCidade(caixa) {
-    var achados = [];
-    var filhos = caixa.querySelectorAll("div, span, p");
-    for (var i = 0; i < filhos.length; i++) {
-      if (filhos[i].children.length) continue;
-      var t = (filhos[i].textContent || "").trim();
-      if (PADRAO_SELO_CIDADE.test(t)) achados.push(t);
-    }
-    return achados;
   }
 
   /* ------------------------------------------------------------------
@@ -1217,7 +1147,8 @@
   /* Chegada de cada consulta, so no formato observado (lista de
    * { queue, items }); qualquer outro devolve []. waitingSince (ISO do
    * servidor, campo do item da fila) e a chegada; checkedInAt fica de
-   * reserva; nenhum valido -> chegadaMs null. */
+   * reserva; nenhum valido -> chegadaMs null. tenant = tenantId do item
+ * (a organizacao, ex. "callmedusa"), ou null. */
   function chegadasDaFila(json) {
     var saida = [];
     if (!Array.isArray(json)) return saida;
@@ -1229,7 +1160,8 @@
         if (chave === null) continue;
         var ms = Date.parse(f.items[j].waitingSince);
         if (isNaN(ms)) ms = Date.parse(f.items[j].checkedInAt);
-        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms });
+        var tenant = f.items[j].tenantId;
+        saida.push({ id: chave, chegadaMs: isNaN(ms) ? null : ms, tenant: typeof tenant === "string" ? tenant : null });
       }
     }
     return saida;
@@ -1238,7 +1170,6 @@
   raiz.MeedsBFila = {
     chegadasDaFila: chegadasDaFila,
     lerContadorAguardando: lerContadorAguardando,
-    lerOrigemDoUltimoPaciente: lerOrigemDoUltimoPaciente,
     observarToast: observarToast,
     ehChamadaDaFila: ehChamadaDaFila,
     ehChamadaDeClaim: ehChamadaDeClaim,
@@ -1601,6 +1532,232 @@
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : typeof window !== "undefined" ? window : globalThis);
 
 
+/* ===== src/orientacoes.js ===== */
+/* ------------------------------------------------------------------
+ * src/orientacoes.js — orientacoes por organizacao ao entrar em atendimento
+ * ------------------------------------------------------------------
+ * Quando o medico clica "Atender" e o paciente e de uma organizacao com
+ * roteiro proprio (tenantId do item de /queues/mine, ex. "callmedusa"),
+ * abre um MODAL em passos no mesmo visual do aviso por cidade do
+ * Assistente Meeds (meeds-suite/modules/avisos-municipio): cabecalho na
+ * cor do passo, "Passo X de N", e no ultimo "Li e estou ciente" +
+ * "Confirmar ciência". Nao fecha por Esc nem clicando fora.
+ *
+ * Depois de "Confirmar ciência" nao volta naquele dia (ver CHAVE_CIENCIA).
+ *
+ * So desenha; quem decide quando abrir e o alarme (no claim 2xx).
+ * Nunca navega nem clica no app (regra do Meeds B).
+ * ------------------------------------------------------------------ */
+(function (raiz) {
+  "use strict";
+
+  /* Resumo objetivo do "Manual Médicos - CallMed USA" (versao 23.10.2026):
+   * 3 passos, um por momento da consulta. */
+  var ROTEIROS = {
+    callmedusa: {
+      titulo: "Paciente CallMed USA",
+      passos: [
+        { tipo: "orientacoes", titulo: "Ao iniciar", itens: [
+          { texto: "Confirme: nome, nascimento, onde está agora e telefone com código do país." },
+          { texto: "Confirme o endereço nos EUA com ZIP Code (entrega da medicação)." },
+          { texto: "Explique: se necessário, um médico dos EUA fará avaliação própria e decide a receita americana." },
+          { texto: "Registre o aceite para compartilhar os dados. Sem aceite: acione a operação.", alerta: true },
+        ] },
+        { tipo: "orientacoes", titulo: "Durante a consulta", itens: [
+          { texto: "Revise a pré-consulta: queixa, doenças, medicamentos e doses, alergias, tratamentos." },
+          { texto: "Registre anamnese, hipótese, conduta e motivo do encaminhamento." },
+          { texto: "Urgência: presencial ou emergência local. Não espere o fluxo americano.", alerta: true },
+        ] },
+        { tipo: "orientacoes", titulo: "Antes de encerrar", itens: [
+          { texto: "Dados do paciente → Local de compra da medicação: farmácia nos EUA com endereço e ZIP Code.",
+            nota: "Obrigatório para finalizar. Paciente não sabe? Acione a operação, não invente." },
+          { texto: "Encaminhe prontuário completo pelo canal autorizado, não só a receita." },
+          { texto: "Não prometa receita, medicamento ou prazo.", alerta: true },
+        ] },
+      ],
+    },
+  };
+
+  /* A ciencia vale ate o fim do DIA (pedido de 16/12/2026): confirmada
+   * uma vez, o roteiro nao volta nos proximos pacientes da organizacao
+   * ate o dia seguinte. Fica no localStorage do site (sobrevive ao F5);
+   * sem ele (modo privado), vale so nesta pagina. */
+  var CHAVE_CIENCIA = "meeds-b:orientacoes:ciencia";
+  var cienciaEmMemoria = {};
+  function hoje() {
+    var d = new Date(Date.now());
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+  function lerCiencia() {
+    try { return JSON.parse(raiz.localStorage.getItem(CHAVE_CIENCIA)) || {}; } catch (e) { return cienciaEmMemoria; }
+  }
+  function cienteHoje(k) { return lerCiencia()[k] === hoje(); }
+  function gravarCiencia(k) {
+    var c = lerCiencia();
+    c[k] = hoje();
+    cienciaEmMemoria = c;
+    try { raiz.localStorage.setItem(CHAVE_CIENCIA, JSON.stringify(c)); } catch (e) { /* vale so nesta pagina */ }
+  }
+
+  /* Mesmo CSS do modal do Assistente (avisos-municipio), com o prefixo
+   * mb-or- e as cores do nucleo do Suite escritas por extenso (aqui nao
+   * ha as variaveis --ms-*). */
+  var CSS = [
+    "#mb-orient { position: fixed; inset: 0; z-index: 2147483005; background: rgba(15,23,42,.55); display: flex;",
+    "  align-items: center; justify-content: center; padding: 20px; font: 400 16px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }",
+    "#mb-orient[hidden] { display: none; }",
+    ".mb-or-modal { --mb-or-cor: #0b7285; --mb-or-cor-apagada: #A5CDD3;",
+    "  background: #fff; color: #3B4552; width: 100%; max-width: 720px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px);",
+    "  display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; border: 3px solid var(--mb-or-cor);",
+    "  box-shadow: 0 24px 60px rgba(0,0,0,.35); }",
+    ".mb-or-modal:focus { outline: none; }",
+    ".mb-or-cabeca { background: var(--mb-or-cor); color: #fff; padding: 18px 22px; display: flex; gap: 14px; align-items: center; flex: none; }",
+    ".mb-or-icone { flex: none; width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.18); display: flex;",
+    "  align-items: center; justify-content: center; font-size: 24px; }",
+    ".mb-or-cabeca small { display: block; font-size: 11px; letter-spacing: 1.6px; font-weight: 700; opacity: .9; }",
+    ".mb-or-cabeca h2 { margin: 0; font-size: 20px; line-height: 1.25; }",
+    ".mb-or-corpo { padding: 18px 22px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }",
+    ".mb-or-corpo h3 { margin: 0 0 12px; font-size: 16px; color: #1f2a37; }",
+    ".mb-or-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }",
+    ".mb-or-lista li { display: flex; gap: 12px; align-items: flex-start; padding: 11px 14px; border-radius: 10px; background: #FAFBFC; border: 1px solid #ECEFF1; }",
+    ".mb-or-lista li.mb-or-alerta { background: #FCE9E9; border-color: #F3C6C6; color: #A82E2E; font-weight: 600; }",
+    ".mb-or-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; }",
+    ".mb-or-alerta .mb-or-n { background: #D43F3F; color: #fff; font-weight: 700; font-size: 13px; }",
+    ".mb-or-lista em { display: block; font-style: normal; font-weight: 400; font-size: 13px; color: #6B7683; margin-top: 4px; }",
+    ".mb-or-rodape { border-top: 1px solid #ECEFF1; padding: 14px 22px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }",
+    ".mb-or-contador { font-size: 13px; color: #6B7683; margin-right: auto; }",
+    ".mb-or-ack { display: flex; gap: 10px; align-items: center; font-weight: 600; cursor: pointer; }",
+    ".mb-or-ack input { width: 22px; height: 22px; margin: 0; accent-color: var(--mb-or-cor); }",
+    ".mb-or-btn { border: 1px solid #ECEFF1; background: #fff; color: #3B4552; border-radius: 8px; padding: 11px 18px; font: inherit; font-weight: 600; cursor: pointer; }",
+    ".mb-or-principal { background: var(--mb-or-cor); border-color: var(--mb-or-cor); color: #fff; }",
+    ".mb-or-principal:disabled { background: var(--mb-or-cor-apagada); border-color: var(--mb-or-cor-apagada); cursor: not-allowed; }",
+    ".mb-or-btn:focus-visible, .mb-or-ack input:focus-visible { outline: 3px solid #2E7D7B; outline-offset: 2px; }",
+  ].join("\n");
+
+  var ICONE = { orientacoes: "🇺🇸" };
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function chave(tenant) {
+    return String(tenant == null ? "" : tenant).toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  function roteiroDe(tenant) {
+    var k = chave(tenant);
+    return Object.prototype.hasOwnProperty.call(ROTEIROS, k) ? ROTEIROS[k] : null;
+  }
+
+  function htmlDoPasso(p) {
+    return '<ol class="mb-or-lista">' + p.itens.map(function (it) {
+      return '<li' + (it.alerta ? ' class="mb-or-alerta"' : "") + '><span class="mb-or-n" aria-hidden="true">' +
+        (it.alerta ? "!" : "✓") + "</span><div>" + esc(it.texto) + (it.nota ? "<em>" + esc(it.nota) + "</em>" : "") + "</div></li>";
+    }).join("") + "</ol>";
+  }
+
+  /* criar({ shadow }) -> { abrir(tenant) -> bool, aberto() }
+   * O shadow precisa ter <div id="mb-orient" hidden>. Os cliques sao
+   * delegados no proprio #mb-orient (um ouvinte so, que sobrevive aos
+   * innerHTML de cada passo). */
+  function criar(deps) {
+    var shadow = deps.shadow;
+    var caixa = shadow.getElementById("mb-orient");
+    var roteiro = null;
+    var tenantAtual = null;
+    var atual = 0;
+    var ciente = false;
+
+    function render(inicio) {
+      var p = roteiro.passos[atual];
+      var total = roteiro.passos.length;
+      var ultimo = atual === total - 1;
+      caixa.innerHTML =
+        '<div class="mb-or-modal" id="mb-orient-modal" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="mb-orient-titulo">' +
+          '<div class="mb-or-cabeca">' +
+            '<div class="mb-or-icone" aria-hidden="true">' + (ICONE[p.tipo] || "📌") + "</div>" +
+            "<div><small>ATENÇÃO — LEITURA OBRIGATÓRIA</small>" +
+            '<h2 id="mb-orient-titulo">' + esc(roteiro.titulo) + "</h2></div>" +
+          "</div>" +
+          '<div class="mb-or-corpo"><h3>' + esc(p.titulo) + "</h3>" + htmlDoPasso(p) + "</div>" +
+          '<div class="mb-or-rodape">' +
+            '<span class="mb-or-contador">Passo ' + (atual + 1) + " de " + total + "</span>" +
+            (atual > 0 ? '<button type="button" class="mb-or-btn" id="mb-orient-voltar">Voltar</button>' : "") +
+            (ultimo
+              ? '<label class="mb-or-ack"><input type="checkbox" id="mb-orient-ciente"> Li e estou ciente</label>' +
+                '<button type="button" class="mb-or-btn mb-or-principal" id="mb-orient-confirmar" disabled>Confirmar ciência</button>'
+              : '<button type="button" class="mb-or-btn mb-or-principal" id="mb-orient-avancar">Avançar</button>') +
+          "</div>" +
+        "</div>";
+      ciente = false;
+      /* abriu sozinho, talvez com o medico digitando: foco no modal, nao no
+       * Avancar (o espaco seguinte pularia um passo sem ler) */
+      var foco = shadow.getElementById(inicio ? "mb-orient-modal" : ultimo ? "mb-orient-ciente" : "mb-orient-avancar");
+      if (foco && typeof foco.focus === "function") foco.focus();
+    }
+
+    function abrir(tenant) {
+      var r = roteiroDe(tenant);
+      if (!r || !caixa || cienteHoje(chave(tenant))) return false;
+      roteiro = r;
+      tenantAtual = chave(tenant);
+      atual = 0;
+      caixa.hidden = false;
+      render(true);
+      return true;
+    }
+
+    function fechar() {
+      caixa.hidden = true;
+      caixa.innerHTML = "";
+      roteiro = null;
+    }
+
+    if (caixa) {
+      caixa.addEventListener("click", function (ev) {
+        if (!roteiro) return;
+        var id = ev && ev.target && ev.target.id;
+        if (id === "mb-orient-avancar" && atual < roteiro.passos.length - 1) { atual++; render(); }
+        else if (id === "mb-orient-voltar" && atual > 0) { atual--; render(); }
+        else if (id === "mb-orient-confirmar" && ciente) { gravarCiencia(tenantAtual); fechar(); }
+      });
+      caixa.addEventListener("change", function (ev) {
+        var alvo = ev && ev.target;
+        if (!roteiro || !alvo || alvo.id !== "mb-orient-ciente") return;
+        ciente = !!alvo.checked;
+        var confirmar = shadow.getElementById("mb-orient-confirmar");
+        if (confirmar) confirmar.disabled = !ciente;
+      });
+      /* clique no fundo nao tira o foco do modal (o Tab cairia no app atras) */
+      caixa.addEventListener("mousedown", function (ev) {
+        if (ev && ev.target === caixa && ev.preventDefault) ev.preventDefault();
+      });
+      /* Esc ignorado; Tab circula so entre os controles do modal */
+      caixa.addEventListener("keydown", function (ev) {
+        if (!roteiro) return;
+        if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); return; }
+        if (ev.key !== "Tab" || typeof caixa.querySelectorAll !== "function") return;
+        var focaveis = Array.prototype.slice.call(caixa.querySelectorAll("button:not([disabled]), input:not([disabled])"));
+        if (!focaveis.length) return;
+        var i = focaveis.indexOf(shadow.activeElement);
+        var prox = ev.shiftKey ? (i <= 0 ? focaveis.length - 1 : i - 1) : (i + 1) % focaveis.length;
+        ev.preventDefault();
+        focaveis[prox].focus();
+      });
+    }
+
+    return {
+      abrir: abrir,
+      aberto: function () { return !!roteiro; },
+      passo: function () { return roteiro ? atual : null; },
+    };
+  }
+
+  raiz.MeedsBOrientacoes = { CSS: CSS, criar: criar, roteiroDe: roteiroDe };
+})(typeof unsafeWindow !== "undefined" ? unsafeWindow : typeof window !== "undefined" ? window : globalThis);
+
+
 /* ===== src/agenda.js ===== */
 /* ------------------------------------------------------------------
  * src/agenda.js — lembrete de consulta agendada (5 min antes)
@@ -1741,11 +1898,10 @@
  * chegar no canal onde o medico esta. Ver o README.
  *
  * PRIVACIDADE: o aviso fala em quantidade e tempo. A unica excecao e o
- * modo Discreto, que mostra a CIDADE (nunca o nome) de quem acabou de
- * chegar — ver a nota em src/fila.js, lerOrigemDoUltimoPaciente(). Em
- * disco vao so as preferencias do medico (ligado, som, volume); a cidade
- * lida para o cartao vive so na variavel `ultimaOrigem`, em memoria, e
- * morre com a aba.
+ * modo Discreto, que mostra a ORGANIZACAO (tenantId da fila, nunca o
+ * nome) de quem acabou de chegar. Em disco vao so as preferencias do
+ * medico (ligado, som, volume); a organizacao vive so na variavel
+ * `ultimaOrigem`, em memoria, e morre com a aba.
  * ------------------------------------------------------------------ */
 (function (raiz) {
   "use strict";
@@ -1753,6 +1909,7 @@
   var Fila = raiz.MeedsBFila;
   var Visual = raiz.MeedsBVisual;
   var Convite = raiz.MeedsBConvite;
+  var Orientacoes = raiz.MeedsBOrientacoes;
   var Atualizacao = raiz.MeedsBAtualizacao;
   var Atencao = raiz.MeedsBAtencao;
   var SONS = raiz.MeedsBSom;
@@ -1790,13 +1947,12 @@
    * nos tres: ela e sobre ONDE avisar, nao sobre o quanto incomodar.
    *
    * PARIDADE COM O ASSISTENTE MEEDS (sodelfino/meeds-suite)
-   * La o Discreto mostra um cartao no canto com a cidade de quem chegou, o
+   * La o Discreto mostra um cartao no canto com a origem de quem chegou, o
    * som curto toca DUAS vezes (uma vez so passa despercebida num plantao
    * barulhento) e volta a cada 1 min enquanto o paciente continuar
    * esperando. Isto aqui e a mesma experiencia, com a mesma cautela: o
-   * cartao mostra so a CIDADE (o selo minusculo do paciente), nunca o
-   * nome — ver lerOrigemDoUltimoPaciente() em src/fila.js e a nota de
-   * Privacidade la em cima.
+   * cartao mostra so a ORGANIZACAO (tenantId da fila), nunca o nome — ver
+   * a nota de Privacidade la em cima.
    * ------------------------------------------------------------------ */
   var INTENSIDADES = {
     silencioso: {
@@ -1808,7 +1964,7 @@
     discreto: {
       rotulo: "Discreto",
       icone: "🔉",
-      resumo: "Um cartão no canto com a cidade de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
+      resumo: "Um cartão no canto com a organização de quem chegou, e um som curto que toca duas vezes — e volta a cada 1 min se o paciente continuar esperando.",
       som: "curto", banner: false, cartao: true,
     },
     completo: {
@@ -1851,6 +2007,9 @@
   var DEGRAU_ESPERA_MS = 300000;
   /* id da consulta -> ms de quando entrou na fila; so memoria, nunca disco */
   var vistoDesde = {};
+  /* id da consulta -> tenantId (organizacao), da ultima fila lida; so memoria */
+  var tenantPorId = {};
+  var orientacoes = null;
 
   function esperaDoMaisAntigoMs() {
     var menor = null;
@@ -1901,7 +2060,7 @@
   var ultimaLeituraRedeEm = 0;    // quando a rede (tela ou consulta) trouxe uma contagem
   var ultimoDisparo = 0;
   var chegadaEm = null;           // quando o alarme comecou a tocar
-  var ultimaOrigem = null;        // cidade do ultimo paciente, so para o cartao Discreto
+  var ultimaOrigem = null;        // organizacao (tenantId) de quem chegou, so para o cartao Discreto
 
   /* O que o alarme SABE sobre a fila, e quando soube. O numero sozinho
    * nao basta: o contador "Aguardando" so existe na tela do Pronto
@@ -2078,11 +2237,11 @@
     chegadaConfirmadaPeloDom = origem === "contador-dom" || (fresco !== null && fresco > 0);
     if (origem !== "rede-queues-mine") chegadasSemRede++;
     console.debug("[Meeds B] chegada detectada por", origem);
-    /* A cidade e lida NA HORA da chegada: e o unico momento em que se sabe
-     * qual selo pertence a quem acabou de entrar. Um repique 1 min depois
-     * so reusa este valor — nao le a tela de novo (ver agendarRepiqueDe-
-     * EsperaDiscreto). Se nao achar, o cartao mostra so a contagem. */
-    ultimaOrigem = Fila.lerOrigemDoUltimoPaciente();
+    /* A organizacao de quem chegou so vem da rede (aoResponderFila ja a
+     * anotou). Chegada vista pelo toast ou pelo contador ainda nao tem
+     * quem: o cartao mostra so a contagem, em vez da de um paciente velho.
+     * O repique de 1 min reusa o valor (a rede ja tera trazido). */
+    if (origem !== "rede-queues-mine") ultimaOrigem = null;
     /* A contagem usada no texto e a leitura FRESCA do cartao (feita acima),
      * nao a do ultimo poll: quando quem disparou e o toast ou a rede, o
      * proximo poll do DOM (a cada 4 s) ainda nao rodou. Mesma ideia do
@@ -2320,6 +2479,8 @@
         esconderBarraDaFila(); // o medico vai entrar na consulta: a barra nao pode ficar la
         var m = /\/consultations\/([^\/?]+)\/claim/.exec(String(url));
         var id = m ? m[1] : null;
+        /* roteiro da organizacao (ex. callmedusa): abre sobre a consulta, sem navegar */
+        if (orientacoes && id && tenantPorId[id]) orientacoes.abrir(tenantPorId[id]);
         if (atendimentoRecente() && (ultimoAtendimento.clique || ultimoAtendimento.id === id)) {
           ultimoAtendimento = { em: ultimoAtendimento.em, id: id, clique: false };
           return;
@@ -2452,7 +2613,7 @@
   /* ------------------------------------------------------------------
    * O CARTAO DISCRETO
    * ------------------------------------------------------------------
-   * Aparece no canto de baixo pra cima, diz a cidade e o motivo, e sai
+   * Aparece no canto de baixo pra cima, diz a organizacao e o motivo, e sai
    * sozinho. Nao bloqueia nada e nao repete som — e o meio-termo que
    * faltava entre "sirene" e "nao fico sabendo". Mesma experiencia do
    * Assistente Meeds (ver a nota de paridade la em cima).
@@ -2635,18 +2796,31 @@
     if (total !== null) {
       var agoraMs = Date.now();
       var vistoAgora = {};
+      var tenantAgora = {};
       Fila.chegadasDaFila(json).forEach(function (c) {
         vistoAgora[c.id] = vistoDesde[c.id] || (c.chegadaMs !== null ? c.chegadaMs : agoraMs);
+        if (c.tenant) tenantAgora[c.id] = c.tenant;
       });
       vistoDesde = vistoAgora;
+      tenantPorId = tenantAgora;
     }
 
     var tinhaBase = idsVistos !== null;
     var atual = {};
     var novos = 0;
+    var tenantsDosNovos = {};
     for (var i = 0; i < ids.length; i++) {
       atual[ids[i]] = true;
-      if (tinhaBase && !idsVistos[ids[i]]) novos++;
+      if (tinhaBase && !idsVistos[ids[i]]) {
+        novos++;
+        tenantsDosNovos[tenantPorId[ids[i]] || ""] = true;
+      }
+    }
+    /* chegou gente: o cartao diz a organizacao so se todos os novos sao da
+     * mesma (e ela e conhecida); senao, so a contagem — nunca adivinha */
+    if (novos > 0) {
+      var unicos = Object.keys(tenantsDosNovos);
+      ultimaOrigem = unicos.length === 1 && unicos[0] ? unicos[0] : null;
     }
     var saiuAlguem = false;
     if (tinhaBase) for (var k in idsVistos) if (!atual[k]) saiuAlguem = true;
@@ -3016,6 +3190,7 @@
     ":host { all: initial; }",
     Visual.CSS,
     Convite.CSS,
+    Orientacoes.CSS,
     /* acima do sino, embaixo a direita; abaixo do painel (z-index) para ele cobrir o cartao, nunca o contrario */
     "#mb-atualizacao {",
     "  position: fixed; right: 92px; bottom: 24px; z-index: 2147483002; width: 320px; max-width: calc(100vw - 108px);",
@@ -3266,6 +3441,7 @@
       '  <button type="button" class="acao" id="mb-liberar" hidden>Ativar avisos do sistema</button>' +
       "</div>" +
       '<div id="mb-convite" role="dialog" aria-labelledby="mb-convite-titulo" hidden></div>' +
+      '<div id="mb-orient" hidden></div>' +
       '<div id="mb-atualizacao" role="dialog" aria-labelledby="mb-atualizacao-titulo" hidden></div>' +
       '<div class="mb-avisos">' +
       /* lembrete da agenda: role=alert porque e sensivel a hora */
@@ -3324,6 +3500,7 @@
       if (ev.key === "Escape") fecharAtualizacao();
     });
     convite = Convite.criar({ shadow: shadow, Atencao: Atencao, aoConcluir: aoConcluirConvite });
+    orientacoes = Orientacoes.criar({ shadow: shadow });
     shadow.getElementById("mb-convite-abrir").addEventListener("click", function () {
       elPainel.hidden = true;
       convite.abrir();
@@ -3754,6 +3931,6 @@
 /* ===== partida ===== */
 (function (raiz) {
   "use strict";
-  raiz.MeedsBVersao = "1.8.1";
+  raiz.MeedsBVersao = "1.9.0";
   raiz.MeedsB.iniciar();
 })(typeof unsafeWindow !== "undefined" ? unsafeWindow : window);

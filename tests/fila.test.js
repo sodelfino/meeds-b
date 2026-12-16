@@ -184,48 +184,6 @@ function aninhar(n) {
   ok("a leitura e estavel entre chamadas", a === b && a === "p1,p2", a);
 }
 
-/* 6. lerOrigemDoUltimoPaciente — a cidade do cartao Discreto, NUNCA o nome */
-{
-  // linha da fila como vista na gravacao: avatar, nome, selo de cidade
-  // minusculo, o marcador "Novo" e o botao "Atender".
-  const linha = el("div", "", [
-    el("div", "", []), // avatar (iniciais), sem texto solto
-    el("div", "", [
-      el("div", "Marcelo Delfino dos Santos"), // nome — nunca deve ser lido
-      el("div", "", [el("span", "macae")]),    // selo de cidade
-    ]),
-    el("div", "", [el("span", "Novo"), el("button", "Atender")]),
-  ]);
-  const F = ambiente(linha).MeedsBFila;
-  ok("acha a cidade do paciente marcado 'Novo'", F.lerOrigemDoUltimoPaciente() === "macae",
-     String(F.lerOrigemDoUltimoPaciente()));
-}
-
-{
-  // sem o marcador "Novo" (paciente ja conhecido, nao e chegada): nao ha
-  // o que ancorar, e a funcao NAO deve varrer a tela inteira atras de
-  // qualquer selo minusculo por ai.
-  const tela = el("div", "", [
-    el("div", "", [el("div", "Alguem Aqui"), el("span", "macae")]),
-  ]);
-  const F = ambiente(tela).MeedsBFila;
-  ok("sem o marcador 'Novo' devolve null", F.lerOrigemDoUltimoPaciente() === null);
-}
-
-{
-  // o nome NUNCA casa o padrao do selo: Title Case e mais de uma palavra.
-  // Isto prova a propriedade de seguranca, nao so o caminho feliz.
-  const F = ambiente().MeedsBFila;
-  const nome = "Marcelo Delfino dos Santos";
-  ok("nome de paciente nao casa o padrao do selo de cidade",
-     !/^\p{Ll}[\p{Ll}-]{1,29}$/u.test(nome));
-}
-
-{
-  // fora do Pronto Atendimento (sem document): null, nunca erro.
-  const F = ambiente().MeedsBFila;
-  ok("sem tela nao explode", F.lerOrigemDoUltimoPaciente() === null);
-}
 
 /* 7. identidade: a ENTRADA na fila (consultationId), nao a pessoa */
 {
@@ -308,6 +266,9 @@ function aninhar(n) {
   ok("nenhum dos dois: null", ms({}) === null);
   ok("data invalida: null", ms({ waitingSince: "x" }) === null);
   ok("formato desconhecido: []", C({ outra: "coisa" }).length === 0 && C(null).length === 0);
+  const t = (j) => C(fila(Object.assign({ consultationId: "c1" }, j)))[0].tenant;
+  ok("tenantId vira tenant", t({ tenantId: "callmedusa" }) === "callmedusa");
+  ok("sem tenantId: null", t({}) === null && t({ tenantId: 7 }) === null);
 }
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\ntodos passaram");

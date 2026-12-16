@@ -69,14 +69,14 @@ cenario("I4: quem ja esperava ao ligar nao toca agora, mas tambem nao e esquecid
 
 /* ---------------- Discreto ---------------- */
 
-cenario("Discreto: chegada mostra o cartao com cidade e contagem, e toca duas vezes", () => {
+cenario("Discreto: chegada mostra o cartao com contagem (sem origem lida da tela), e toca duas vezes", () => {
   const A = ligar({ intensidade: "discreto" });
   A.mostrarTela(telaFila(1, PAC));
   A.toast();
   const c = A.cartao();
   ok("cartao visivel", c.visivel);
   ok("titulo e de chegada", /Novo paciente na fila/.test(c.titulo), c.titulo);
-  ok("mostra a cidade", c.linhas.indexOf("macae") !== -1, JSON.stringify(c.linhas));
+  ok("nao le o selo da tela", c.linhas.indexOf("macae") === -1, JSON.stringify(c.linhas));
   ok("mostra a contagem", c.linhas.some((l) => /1 aguardando/.test(l)), JSON.stringify(c.linhas));
   A.avancar(3 * SEG);
   ok("toca duas vezes", A.sons.length === 2, String(A.sons.length));

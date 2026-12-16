@@ -63,7 +63,7 @@ ficar sabendo que chegou gente.
 | | O que acontece quando chega paciente |
 |---|---|
 | 🔔 **Completo** | Sirene repetindo, faixa no topo e moldura na tela até você silenciar; se você silenciar e não atender, **volta a cada 1 min** |
-| 🔉 **Discreto** | Um cartão no canto com a cidade de quem chegou, e um som curto que toca **duas vezes**. Some sozinho, e **volta a cada 1 min** se o paciente continuar esperando; aos 5 min de espera do mais antigo, sobe um degrau (faixa e moldura) |
+| 🔉 **Discreto** | Um cartão no canto com a organização de quem chegou, e um som curto que toca **duas vezes**. Some sozinho, e **volta a cada 1 min** se o paciente continuar esperando; aos 5 min de espera do mais antigo, sobe um degrau (faixa e moldura) |
 | 🔕 **Silencioso** | Só o contador na aba e no favicone |
 
 O aviso do sistema, o título e o favicone valem nos três: eles são sobre **onde**
@@ -176,6 +176,14 @@ profissional ignorar o alarme, inclusive o que importava. Um alarme que incomoda
 
 Por isso o aviso também diz **por que** está tocando (`2 aguardando`) em vez de
 só gritar.
+
+## Orientações por organização
+
+Ao clicar **Atender** num paciente com a tag `callmedusa` (campo `tenantId` da
+fila), abre o roteiro CallMed USA em 3 passos, no mesmo modal do Assistente
+Meeds. Só fecha com "Li e estou ciente" + "Confirmar ciência"; depois disso não
+volta naquele dia. O script nunca troca de tela: o modal abre por cima da
+consulta.
 
 ## Como ele sabe que chegou paciente
 
@@ -315,22 +323,13 @@ reaproveita a última resposta.
   nem são examinados. A suíte (`tests/alarme-sinais.test.js`) procura o nome em
   tudo que o médico, ou uma tela compartilhada, pode ver, e em tudo que vai a
   disco.
-- **Uma exceção deliberada:** o modo 🔉 Discreto mostra a **cidade** de quem
-  acabou de chegar (o selo do cartão de fila, ex. "macae") — a mesma
-  informação e pela mesma razão que o [Assistente
-  Meeds](https://github.com/sodelfino/meeds-suite) já mostra lá: sustenta
-  uma decisão real do médico (qual REMUME/laudo valem para aquele
-  atendimento), e não é dado que identifique a pessoa. A leitura (ver
-  `lerOrigemDoUltimoPaciente` em `src/fila.js`) **falha fechada**: só casa um
-  selo minúsculo de uma palavra só, e devolve *nada* se houver mais de um
-  candidato na mesma linha (um nome ou um chip de prioridade ao lado do selo) ou
-  se duas linhas "Novo" tiverem cidades diferentes. O padrão, sozinho, não
-  rejeita um nome digitado em minúsculas — por isso a regra é a ambiguidade, não
-  a forma. **Risco que sobra:** uma linha com um único candidato minúsculo que
-  seja um nome e nenhum selo ainda seria lida como cidade. Fechar isso exige uma
-  lista fechada de cidades ou o `tenantId` (ou `patient.locality`) da
-  resposta da fila, que agora chega a cada 15 s — é decisão de produto. A cidade lida vive só em memória
-  (`ultimaOrigem`), nunca em disco, e morre com a aba.
+- **Uma exceção deliberada:** o modo 🔉 Discreto mostra a **organização** de
+  quem acabou de chegar (o `tenantId` da resposta da fila, ex. "esaude"),
+  que não identifica a pessoa. Vem da API, nunca do texto da tela, então um
+  nome não tem como aparecer ali. Se chegarem pacientes de organizações
+  diferentes juntos, ou se a chegada foi vista pela tela antes da rede, o
+  cartão mostra só a contagem. Vive só em memória (`ultimaOrigem`) e morre
+  com a aba.
 - Os ids de atendimento vivem em memória e morrem com a aba.
 - Em disco vão só as preferências do médico: intensidade, som, volume, se
   a janela de aviso está ligada e se o cartão-convite já foi respondido.
@@ -365,6 +364,7 @@ src/atencao.js   por onde avisar (título, favicone, notificação, tela acesa)
 src/atualizacao.js  confere se há versão nova (ao clicar no sino, no máximo a cada 30 min)
 src/visual.js    cabeçalho branco, sino e ícones em SVG, iguais aos do Assistente Meeds
 src/convite.js   o cartão-convite dos avisos fora da aba e o passo a passo do pop-up
+src/orientacoes.js  roteiro por organização ao clicar "Atender" (ex.: callmedusa), ciência vale o dia
 src/som.js       os sons, sintetizados — sem arquivo externo
                  (os que repetem e os curtos; ver o campo `curto`); o padrão
                  é o "Alerta (3 notas)"

@@ -123,6 +123,7 @@ function carregar() {
   vm.runInContext(fs.readFileSync(path.join(RAIZ, "src/atualizacao.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(RAIZ, "src/visual.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(RAIZ, "src/convite.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(RAIZ, "src/orientacoes.js"), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(path.join(RAIZ, "src/alarme.js"), "utf8"), ctx);
 
   const api = ctx.MeedsB;
