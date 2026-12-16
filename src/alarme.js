@@ -33,6 +33,7 @@
   var Fila = raiz.MeedsBFila;
   var Visual = raiz.MeedsBVisual;
   var Convite = raiz.MeedsBConvite;
+  var Orientacoes = raiz.MeedsBOrientacoes;
   var Atualizacao = raiz.MeedsBAtualizacao;
   var Atencao = raiz.MeedsBAtencao;
   var SONS = raiz.MeedsBSom;
@@ -131,6 +132,9 @@
   var DEGRAU_ESPERA_MS = 300000;
   /* id da consulta -> ms de quando entrou na fila; so memoria, nunca disco */
   var vistoDesde = {};
+  /* id da consulta -> tenantId (organizacao), da ultima fila lida; so memoria */
+  var tenantPorId = {};
+  var orientacoes = null;
 
   function esperaDoMaisAntigoMs() {
     var menor = null;
@@ -600,6 +604,8 @@
         esconderBarraDaFila(); // o medico vai entrar na consulta: a barra nao pode ficar la
         var m = /\/consultations\/([^\/?]+)\/claim/.exec(String(url));
         var id = m ? m[1] : null;
+        /* roteiro da organizacao (ex. callmedusa): abre sobre a consulta, sem navegar */
+        if (orientacoes && id && tenantPorId[id]) orientacoes.abrir(tenantPorId[id]);
         if (atendimentoRecente() && (ultimoAtendimento.clique || ultimoAtendimento.id === id)) {
           ultimoAtendimento = { em: ultimoAtendimento.em, id: id, clique: false };
           return;
@@ -919,6 +925,7 @@
         vistoAgora[c.id] = vistoDesde[c.id] || (c.chegadaMs !== null ? c.chegadaMs : agoraMs);
       });
       vistoDesde = vistoAgora;
+      tenantPorId = Fila.tenantsDaFila(json);
     }
 
     var tinhaBase = idsVistos !== null;
@@ -1296,6 +1303,7 @@
     ":host { all: initial; }",
     Visual.CSS,
     Convite.CSS,
+    Orientacoes.CSS,
     /* acima do sino, embaixo a direita; abaixo do painel (z-index) para ele cobrir o cartao, nunca o contrario */
     "#mb-atualizacao {",
     "  position: fixed; right: 92px; bottom: 24px; z-index: 2147483002; width: 320px; max-width: calc(100vw - 108px);",
@@ -1546,6 +1554,7 @@
       '  <button type="button" class="acao" id="mb-liberar" hidden>Ativar avisos do sistema</button>' +
       "</div>" +
       '<div id="mb-convite" role="dialog" aria-labelledby="mb-convite-titulo" hidden></div>' +
+      '<div id="mb-orient" hidden></div>' +
       '<div id="mb-atualizacao" role="dialog" aria-labelledby="mb-atualizacao-titulo" hidden></div>' +
       '<div class="mb-avisos">' +
       /* lembrete da agenda: role=alert porque e sensivel a hora */
@@ -1604,6 +1613,7 @@
       if (ev.key === "Escape") fecharAtualizacao();
     });
     convite = Convite.criar({ shadow: shadow, Atencao: Atencao, aoConcluir: aoConcluirConvite });
+    orientacoes = Orientacoes.criar({ shadow: shadow });
     shadow.getElementById("mb-convite-abrir").addEventListener("click", function () {
       elPainel.hidden = true;
       convite.abrir();

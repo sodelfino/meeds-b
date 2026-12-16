@@ -177,6 +177,14 @@ profissional ignorar o alarme, inclusive o que importava. Um alarme que incomoda
 Por isso o aviso também diz **por que** está tocando (`2 aguardando`) em vez de
 só gritar.
 
+## Orientações por organização
+
+Ao clicar **Atender** num paciente com a tag `callmedusa` (campo `tenantId` da
+fila), abre o roteiro CallMed USA em 3 passos, no mesmo modal do Assistente
+Meeds. Só fecha com "Li e estou ciente" + "Confirmar ciência"; depois disso não
+volta naquele dia. O script nunca troca de tela: o modal abre por cima da
+consulta.
+
 ## Como ele sabe que chegou paciente
 
 Quatro sinais independentes, porque um sozinho é frágil:
@@ -365,6 +373,7 @@ src/atencao.js   por onde avisar (título, favicone, notificação, tela acesa)
 src/atualizacao.js  confere se há versão nova (ao clicar no sino, no máximo a cada 30 min)
 src/visual.js    cabeçalho branco, sino e ícones em SVG, iguais aos do Assistente Meeds
 src/convite.js   o cartão-convite dos avisos fora da aba e o passo a passo do pop-up
+src/orientacoes.js  roteiro por organização ao clicar "Atender" (ex.: callmedusa), ciência vale o dia
 src/som.js       os sons, sintetizados — sem arquivo externo
                  (os que repetem e os curtos; ver o campo `curto`); o padrão
                  é o "Alerta (3 notas)"

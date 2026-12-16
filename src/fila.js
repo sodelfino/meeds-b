@@ -385,8 +385,25 @@
     return saida;
   }
 
+  /* Organizacao de cada consulta (tenantId do item, ex. "callmedusa",
+   * "esaude"), so no formato observado; id -> tenantId. */
+  function tenantsDaFila(json) {
+    var saida = {};
+    if (!Array.isArray(json)) return saida;
+    for (var i = 0; i < json.length; i++) {
+      var f = json[i];
+      if (!f || typeof f !== "object" || !f.queue || !Array.isArray(f.items)) continue;
+      for (var j = 0; j < f.items.length; j++) {
+        var chave = chaveDoItem(f.items[j]);
+        if (chave !== null && typeof f.items[j].tenantId === "string") saida[chave] = f.items[j].tenantId;
+      }
+    }
+    return saida;
+  }
+
   raiz.MeedsBFila = {
     chegadasDaFila: chegadasDaFila,
+    tenantsDaFila: tenantsDaFila,
     lerContadorAguardando: lerContadorAguardando,
     lerOrigemDoUltimoPaciente: lerOrigemDoUltimoPaciente,
     observarToast: observarToast,
